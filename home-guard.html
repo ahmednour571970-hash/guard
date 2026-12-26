@@ -1,231 +1,83 @@
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>حارس الشقة</title>
-<style>
-:root{--bg:#10141a;--card:#1a212b;--tx:#e8edf3;--ac:#2fb36d;--rd:#e5484d;--mu:#8b97a6}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--tx);padding:12px;max-width:640px;margin-inline:auto}
-h1{font-size:20px;margin:6px 0 14px}.card{background:var(--card);border-radius:14px;padding:12px;margin-bottom:12px}
-button{background:#2a3441;color:var(--tx);border:0;border-radius:10px;padding:11px 14px;font-size:15px;margin:3px;cursor:pointer}
-button.p{background:var(--ac);color:#fff}button.d{background:var(--rd);color:#fff}button.on{outline:2px solid var(--ac)}
-input{width:100%;padding:10px;border-radius:8px;border:1px solid #33404f;background:#0f1319;color:var(--tx);margin:4px 0;font-size:15px}
-video{width:100%;border-radius:12px;background:#000;max-height:60vh}.hide{display:none}
-.code{font-size:30px;letter-spacing:4px;text-align:center;color:var(--ac);font-weight:700}
-.mu{color:var(--mu);font-size:13px}.row{display:flex;flex-wrap:wrap}
-.g{display:flex;gap:8px;align-items:center;border-top:1px solid #2a3441;padding:8px 0;flex-wrap:wrap}
-.g img{width:64px;height:48px;object-fit:cover;border-radius:6px}
-#st{position:fixed;bottom:8px;left:8px;right:8px;text-align:center;font-size:13px;color:var(--mu);pointer-events:none}
-</style>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-</head>
-<body>
-<h1>🛡️ حارس الشقة</h1>
-<div id="diag" class="card" style="font-size:14px;line-height:1.9"></div>
+    function appendSingleCaseCard(cs, num){
+      const cont=document.getElementById("casesContainer");
+      const box=document.createElement("div");box.className="case-box";
+      const hdr=document.createElement("div");hdr.className="case-header";
+      hdr.innerHTML='<span>الحكم ('+num+') - دعوى: '+(cs["رقم_الدعوى"]||"")+' لسنة '+(cs["سنة_الدعوى"]||"")+'</span><button onclick="this.parentElement.parentElement.remove()" style="background:#dc3545;color:#fff;border:none;border-radius:5px;padding:4px 8px">حذف</button>';
+      box.appendChild(hdr);
+      fieldDefs.forEach(fd=>{
+        const lbl=document.createElement("label");lbl.innerText=fd.l+":";
+        const inp=document.createElement("input");inp.setAttribute("data-key",fd.k);inp.value=cs[fd.k]||"";
+        box.appendChild(lbl);box.appendChild(inp);
+      });
+      cont.appendChild(box);
+    }
 
-<div id="home" class="card">
-  <p>اختر دور هذا الهاتف:</p>
-  <button class="p" onclick="startStation()">📷 هذا الهاتف كاميرا مراقبة (في الشقة)</button>
-  <button class="p" onclick="showViewer()">👁️ هذا هاتفي للمشاهدة والتحكم</button>
-</div>
+    async function sendCasesToTarget(mode){
+      const gasUrl = document.getElementById("gasUrlInput").value.trim();
+      if(!gasUrl){alert("الصق رابط تطبيق الويب (Web App URL) الخاص بـ Apps Script في خانة الإعدادات بالأعلى أولاً");return}
+      localStorage.setItem("gas_webapp_url", gasUrl);
+      const boxes=document.querySelectorAll(".case-box");const finalCases=[];
+      boxes.forEach(box=>{
+        const obj={};box.querySelectorAll("input").forEach(inp=>{obj[inp.getAttribute("data-key")]=inp.value});
+        if(obj["رقم_الدعوى"])finalCases.push(obj);
+      });
+      if(!finalCases.length){alert("لا توجد أحكام في القائمة للإرسال");return}
 
-<!-- ============ STATION ============ -->
-<div id="station" class="hide">
-  <div class="card">
-    <div class="mu">كود الاتصال (اكتبه في هاتفك للمشاهدة)</div>
-    <div class="code" id="code">---</div>
-    <video id="pv" autoplay muted playsinline></video>
-    <div class="row">
-      <button onclick="switchCam()">🔄 تبديل الكاميرا</button>
-      <button id="bMotion" onclick="toggleMotion()">🚨 كشف الحركة: إيقاف</button>
-      <button onclick="localSnap()">📸 صورة</button>
-    </div>
-    <div class="mu" id="sinfo">بانتظار الاتصال…</div>
-  </div>
-  <div class="card">
-    <b>إرسال تلقائي إلى تيليجرام (عند كشف حركة)</b>
-    <input id="tgT" placeholder="Bot Token من @BotFather">
-    <input id="tgC" placeholder="Chat ID (من @userinfobot)">
-    <b>جهات المشاركة</b>
-    <input id="wa1" value="201009180472" placeholder="واتساب 1 (بكود الدولة)">
-    <input id="wa2" value="201103477080" placeholder="واتساب 2">
-    <input id="mail" value="ahmed nour 571970@gmail.com" placeholder="البريد">
-    <input id="sens" type="range" min="1" max="30" value="8">
-    <div class="mu">حساسية الحركة (يسار=أقل، يمين=أكثر حساسية عكسياً: القيمة الأقل أكثر حساسية)</div>
-    <button class="p" onclick="saveCfg()">حفظ الإعدادات</button>
-  </div>
-  <div class="card"><b>🗂️ المسجّل</b><div id="gal"><span class="mu">لا توجد تسجيلات بعد</span></div></div>
-</div>
+      const SEND_BATCH = 3;
+      const sendSteps = Math.ceil(finalCases.length / SEND_BATCH);
+      for(let s = 0; s < sendSteps; s++){
+        const sub = finalCases.slice(s * SEND_BATCH, (s + 1) * SEND_BATCH);
+        showSt("statusBottom", "جاري إرسال الدفعة (" + (s+1) + " من " + sendSteps + ") — " + sub.length + " أحكام...", "#fff3cd", "#856404");
+        await fetch(gasUrl, {method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({action: mode === "sheet" ? "appendSheetOnly" : "generateBatch", cases: sub})});
+        await new Promise(r => setTimeout(r, 1500));
+      }
 
-<!-- ============ VIEWER ============ -->
-<div id="viewer" class="hide">
-  <div class="card" id="conn">
-    <input id="vcode" placeholder="اكتب كود الكاميرا" inputmode="numeric">
-    <button class="p" onclick="connect()">اتصال</button>
-  </div>
-  <div class="card hide" id="live">
-    <video id="rv" autoplay playsinline></video>
-    <div class="row">
-      <button onclick="send({cmd:'switch'})">🔄 تبديل الكاميرا</button>
-      <button id="bTorch" onclick="send({cmd:'torch'})">🔦 كشاف</button>
-      <button id="bListen" onclick="toggleListen()">🔈 سماع الصوت</button>
-      <button id="bTalk">🎙️ اضغط مع الاستمرار للتحدث</button>
-      <button onclick="vSnap()">📸 صورة</button>
-      <button id="bRec" onclick="vRec()">⏺️ تسجيل</button>
-      <button onclick="send({cmd:'siren'})">📢 صافرة</button>
-    </div>
-    <div class="mu">الانتركم: اضغط مع الاستمرار على زر التحدث ليسمعك من أمام الشقة.</div>
-  </div>
-  <div class="card"><b>🗂️ المسجّل</b><div id="vgal"><span class="mu">لا توجد تسجيلات بعد</span></div></div>
-</div>
-<div id="st"></div>
-<audio id="ra" autoplay></audio>
+      const targetName = mode === "sheet" ? "جدول البيانات (بيانات_الاحكام)" : "مجلد المستندات الثلاثة في Drive";
+      showSt("statusBottom", "✅ تم إرسال جميع الأحكام (" + finalCases.length + ") بنجاح إلى " + targetName + "!", "#d4edda", "#155724");
+      document.getElementById("fileInput").value = "";
+    }
 
-<script>
+    function clearAllMemory(){
+      processedFileSigs.clear(); extractedCaseIds.clear();
+      document.getElementById("casesContainer").innerHTML = "";
+      document.getElementById("actionPanel").style.display = "none";
+      document.getElementById("progWrap").style.display = "none";
+      document.getElementById("fileInput").value = "";
+      showSt("statusTop", "تم تنظيف الذاكرة؛ يمكنك الآن رفع دفعة أحكام جديدة.", "#d4edda", "#155724");
+    }
 
-/* ---------- DIAGNOSTICS ---------- */
-(function(){
-  const ok=(c,t,bad)=>(c?'✅ ':'❌ ')+t+(c?'':' — '+bad);
-  const secure=window.isSecureContext, proto=location.protocol;
-  const lines=[
-    ok(proto==='https:','الرابط مشفّر (https)','الرابط الحالي يبدأ بـ '+proto+' ؛ ارفع الملف على netlify.com/drop وافتح الرابط https الذي يعطيك إياه'),
-    ok(secure,'اتصال آمن','المتصفح سيمنع الكاميرا والمايك'),
-    ok(!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia),'الكاميرا والمايك متاحان في المتصفح','غير متاح'),
-    ok(typeof Peer!=='undefined','مكتبة الاتصال (PeerJS) تحمّلت','لم تتحمل: تأكد من الإنترنت'),
-    ok(typeof MediaRecorder!=='undefined','التسجيل مدعوم','غير مدعوم')
-  ];
-  const all=lines.every(l=>l.startsWith('✅'));
-  document.getElementById('diag').innerHTML=(all?'<b style="color:#2fb36d">كل شيء جاهز ✅</b><br>':'<b style="color:#e5484d">يوجد مشكلة:</b><br>')+lines.join('<br>');
-  window.addEventListener('error',e=>{document.getElementById('diag').innerHTML+='<br>⚠️ خطأ برمجي: '+e.message});
-  window.addEventListener('unhandledrejection',e=>{document.getElementById('diag').innerHTML+='<br>⚠️ '+(e.reason&&e.reason.message||e.reason)});
-})();
+    async function askAdvisor(){
+      const c=getCfg();if(!c)return;const q=document.getElementById("legalQuestion").value.trim();if(!q)return;
+      const b=document.getElementById("advisorResult");b.style.display="block";b.innerText="جاري صياغة الرأي القانوني...";
+      try{
+        const ans=await callGemini([{text:"أنت مستشار قانوني خبير بالقانون المصري وأحكام النقض والتنفيذ الجبري، أجب بدقة وتنظيم:\n"+q}],c,false);
+        b.innerText=ans;document.getElementById("approveBtn").style.display="block";
+      }catch(e){b.innerText="خطأ: "+e.message}
+    }
+    function approveAdvice(){const b=document.getElementById("advisorResult");b.innerText="✅ [معتمد]\n\n"+b.innerText;document.getElementById("approveBtn").style.display="none"}
 
-const $=id=>document.getElementById(id);
-const status=t=>$('st').textContent=t;
-let cfg=JSON.parse(localStorage.getItem('hg')||'{}');
-['tgT','tgC','wa1','wa2','mail'].forEach(k=>{if(cfg[k])$(k).value=cfg[k]});
-function saveCfg(){['tgT','tgC','wa1','wa2','mail'].forEach(k=>cfg[k]=$(k).value.trim());cfg.sens=$('sens').value;localStorage.setItem('hg',JSON.stringify(cfg));status('تم الحفظ ✅')}
-function hide(){['home','station','viewer'].forEach(i=>$(i).classList.add('hide'))}
-const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}};
+    async function runTranslation(){
+      const c=getCfg();if(!c)return;const fl=document.getElementById("transFile").files,t=document.getElementById("transText").value.trim();if((!fl||!fl.length)&&!t)return;
+      const b=document.getElementById("advisorResult");b.style.display="block";b.innerText="جاري الترجمة للعربية...";
+      try{
+        const parts=[{text:"ترجم بدقة للعربية الفصحى:\n"+t}];
+        if(fl)for(let i=0;i<fl.length;i++)parts.push(await prepareFilePart(fl[i]));
+        b.innerText=await callGemini(parts,c,false);
+      }catch(e){b.innerText="خطأ: "+e.message}
+    }
 
-/* ---------- STATION ---------- */
-let peer,stream,facing='environment',conns=[],calls=[],motionOn=false,mTimer,prev,lastAlert=0,recorder,items=[];
-async function getStream(f){
-  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:f,width:{ideal:1280},height:{ideal:720}},audio:{echoCancellation:true,noiseSuppression:true}});
-  s.getAudioTracks().forEach(t=>t.enabled=false); return s;
-}
-async function startStation(){
-  hide();$('station').classList.remove('hide');
-  try{stream=await getStream(facing)}catch(e){status('تعذّر فتح الكاميرا/المايك: '+e.message);return}
-  $('pv').srcObject=stream;
-  try{navigator.wakeLock&&await navigator.wakeLock.request('screen')}catch(e){}
-  let id=localStorage.getItem('hgid');if(!id){id=String(Math.floor(100000+Math.random()*900000));localStorage.setItem('hgid',id)}
-  $('code').textContent=id;
-  peer=new Peer('hg'+id,ICE);
-  peer.on('open',()=>status('جاهز ✅ بانتظار الاتصال'));
-  peer.on('error',e=>status('خطأ اتصال: '+e.type));
-  peer.on('call',c=>{c.answer(stream);calls.push(c);c.on('stream',s=>{$('ra').srcObject=s});$('sinfo').textContent='🟢 متصل بالمشاهد'});
-  peer.on('connection',c=>{conns.push(c);c.on('data',onCmd)});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{})});
-}
-async function onCmd(m){
-  const a=stream.getAudioTracks()[0],v=stream.getVideoTracks()[0];
-  if(m.cmd==='switch')switchCam();
-  if(m.cmd==='listen'&&a)a.enabled=!!m.on;
-  if(m.cmd==='torch'){try{const on=!v._t;await v.applyConstraints({advanced:[{torch:on}]});v._t=on}catch(e){status('الكشاف غير مدعوم')}}
-  if(m.cmd==='siren')siren();
-}
-async function switchCam(){
-  facing=facing==='environment'?'user':'environment';
-  const old=stream;let ns;
-  try{ns=await getStream(facing)}catch(e){status('فشل التبديل');return}
-  const oa=old.getAudioTracks()[0];ns.getAudioTracks().forEach(t=>t.enabled=oa?oa.enabled:false);
-  calls.forEach(c=>c.peerConnection.getSenders().forEach(s=>{
-    if(s.track&&s.track.kind==='video')s.replaceTrack(ns.getVideoTracks()[0]);
-    if(s.track&&s.track.kind==='audio')s.replaceTrack(ns.getAudioTracks()[0]);}));
-  old.getTracks().forEach(t=>t.stop());stream=ns;$('pv').srcObject=ns;
-}
-function siren(){const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.type='square';o.connect(c.destination);o.start();
-  let i=0;const t=setInterval(()=>{o.frequency.value=i++%2?900:1400;if(i>20){clearInterval(t);o.stop()}},250)}
-function frame(){const c=document.createElement('canvas'),v=$('pv');c.width=v.videoWidth||640;c.height=v.videoHeight||480;c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
-function localSnap(){frame().toBlob(b=>addItem('image',b),'image/jpeg',.85)}
-function toggleMotion(){
-  motionOn=!motionOn;$('bMotion').textContent='🚨 كشف الحركة: '+(motionOn?'يعمل':'إيقاف');$('bMotion').classList.toggle('on',motionOn);
-  clearInterval(mTimer);prev=null;
-  if(motionOn)mTimer=setInterval(()=>{
-    const c=document.createElement('canvas');c.width=64;c.height=48;const x=c.getContext('2d');x.drawImage($('pv'),0,0,64,48);
-    const d=x.getImageData(0,0,64,48).data;
-    if(prev){let diff=0;for(let i=0;i<d.length;i+=16)diff+=Math.abs(d[i]-prev[i]);diff/=(d.length/16);
-      if(diff>+$('sens').value&&Date.now()-lastAlert>30000){lastAlert=Date.now();onMotion()}}
-    prev=d},500);
-}
-function onMotion(){
-  status('🚨 تم رصد حركة!');localSnap();
-  const chunks=[];recorder=new MediaRecorder(new MediaStream(stream.getVideoTracks()),{mimeType:MediaRecorder.isTypeSupported('video/webm')?'video/webm':''});
-  recorder.ondataavailable=e=>chunks.push(e.data);
-  recorder.onstop=()=>addItem('video',new Blob(chunks,{type:'video/webm'}));
-  recorder.start();setTimeout(()=>recorder.state!=='inactive'&&recorder.stop(),10000);
-}
-function addItem(type,blob){
-  const it={type,blob,url:URL.createObjectURL(blob),time:new Date().toLocaleString('ar-EG')};items.unshift(it);
-  renderGal(items,'gal');
-  if(cfg.tgT&&cfg.tgC)tgSend(it);
-}
-async function tgSend(it){
-  const f=new FormData();f.append('chat_id',cfg.tgC);f.append('caption','🚨 حارس الشقة - '+it.time);
-  f.append(it.type==='image'?'photo':'video',it.blob,it.type==='image'?'a.jpg':'a.webm');
-  try{const r=await fetch(`https://api.telegram.org/bot${cfg.tgT}/${it.type==='image'?'sendPhoto':'sendVideo'}`,{method:'POST',body:f});
-    status(r.ok?'📨 أُرسل إلى تيليجرام':'فشل تيليجرام: تحقق من التوكن/Chat ID')}catch(e){status('لا يوجد اتصال بتيليجرام')}
-}
-async function shareItem(i,arr){
-  const it=arr[i],file=new File([it.blob],it.type==='image'?'capture.jpg':'capture.webm',{type:it.blob.type});
-  if(navigator.canShare&&navigator.canShare({files:[file]}))try{await navigator.share({files:[file],title:'حارس الشقة',text:'🚨 '+it.time});return}catch(e){}
-  const a=document.createElement('a');a.href=it.url;a.download=file.name;a.click();status('تم حفظ الملف، أرفقه يدوياً');
-}
-function waLink(n,i){window.open('https://wa.me/'+(n||'').replace(/\D/g,'')+'?text='+encodeURIComponent('🚨 حارس الشقة: تنبيه '+(items[i]?items[i].time:'')),'_blank')}
-function mailLink(i){const m=($('mail')?.value||cfg.mail||'').replace(/\s/g,'');location.href='mailto:'+m+'?subject='+encodeURIComponent('تنبيه حارس الشقة')+'&body='+encodeURIComponent('تنبيه بتاريخ '+(items[i]?items[i].time:''))}
-function renderGal(arr,el){
-  const isS=el==='gal';
-  $(el).innerHTML=arr.map((it,i)=>`<div class="g">${it.type==='image'?`<img src="${it.url}">`:`<video src="${it.url}" width="64" muted></video>`}
-  <span class="mu">${it.time}</span>
-  <button onclick="shareItem(${i},${isS?'items':'vitems'})">📤 مشاركة</button>
-  ${isS?`<button onclick="tgSend(items[${i}])">✈️</button><button onclick="waLink($('wa1').value,${i})">واتساب 1</button><button onclick="waLink($('wa2').value,${i})">واتساب 2</button><button onclick="mailLink(${i})">✉️</button>`:`<a href="${it.url}" download="capture.${it.type==='image'?'jpg':'webm'}"><button>⬇️</button></a>`}</div>`).join('')||'<span class="mu">لا شيء</span>';
-}
-
-/* ---------- VIEWER ---------- */
-let vpeer,vconn,vcall,micS,vitems=[],vrec,listen=false;
-function showViewer(){hide();$('viewer').classList.remove('hide');const s=localStorage.getItem('hgv');if(s)$('vcode').value=s}
-async function connect(){
-  const code=$('vcode').value.trim();if(!code)return;localStorage.setItem('hgv',code);
-  try{micS=await navigator.mediaDevices.getUserMedia({audio:true});micS.getAudioTracks().forEach(t=>t.enabled=false)}
-  catch(e){status('لم يُسمح بالمايك - لن يعمل الانتركم');micS=new MediaStream()}
-  vpeer=new Peer(ICE);status('جاري الاتصال…');
-  vpeer.on('open',()=>{
-    vconn=vpeer.connect('hg'+code,{reliable:true});
-    vcall=micS.getTracks().length?vpeer.call('hg'+code,micS):vpeer.call('hg'+code,new MediaStream([createDummy()]));
-    vcall.on('stream',s=>{$('rv').srcObject=s;$('conn').classList.add('hide');$('live').classList.remove('hide');status('🟢 متصل')});
-    vcall.on('close',()=>status('انقطع الاتصال'));
-  });
-  vpeer.on('error',e=>status('خطأ: '+e.type+' - تأكد من الكود وأن الكاميرا تعمل'));
-  const tk=b=>{micS.getAudioTracks().forEach(t=>t.enabled=b);$('bTalk').classList.toggle('on',b)};
-  const bt=$('bTalk');
-  ['touchstart','mousedown'].forEach(e=>bt.addEventListener(e,ev=>{ev.preventDefault();tk(true)}));
-  ['touchend','mouseup','mouseleave','touchcancel'].forEach(e=>bt.addEventListener(e,()=>tk(false)));
-}
-function createDummy(){const c=new AudioContext(),d=c.createMediaStreamDestination();return d.stream.getAudioTracks()[0]}
-function send(m){if(vconn&&vconn.open)vconn.send(m);else status('غير متصل')}
-function toggleListen(){listen=!listen;send({cmd:'listen',on:listen});$('bListen').textContent=listen?'🔊 الصوت يعمل':'🔈 سماع الصوت';$('bListen').classList.toggle('on',listen)}
-function vSnap(){const v=$('rv'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
-  c.toBlob(b=>{vitems.unshift({type:'image',blob:b,url:URL.createObjectURL(b),time:new Date().toLocaleString('ar-EG')});renderGal(vitems,'vgal')},'image/jpeg',.9)}
-function vRec(){
-  const b=$('bRec');
-  if(vrec&&vrec.state==='recording'){vrec.stop();return}
-  const ch=[];vrec=new MediaRecorder($('rv').srcObject);
-  vrec.ondataavailable=e=>ch.push(e.data);
-  vrec.onstop=()=>{const bl=new Blob(ch,{type:'video/webm'});vitems.unshift({type:'video',blob:bl,url:URL.createObjectURL(bl),time:new Date().toLocaleString('ar-EG')});renderGal(vitems,'vgal');b.textContent='⏺️ تسجيل';b.classList.remove('d')};
-  vrec.start();b.textContent='⏹️ إيقاف التسجيل';b.classList.add('d');
-}
-</script>
+    function openInFrame(u){if(!u)return;if(!u.startsWith("http"))u="https://"+u;currentFrameUrl=u;const f=document.getElementById("mainFrame");f.style.display="block";f.src=u}
+    function openSaved(i){const v=document.getElementById("clink_"+i).value.trim();if(!v)return;localStorage.setItem("clink_"+i,v);openInFrame(v)}
+    function searchInFrame(en){const q=encodeURIComponent(document.getElementById("searchQuery").value.trim());if(!q)return;if(en==="ddg")openInFrame("https://duckduckgo.com"+q);else if(en==="bing")openInFrame("https://bing.com"+q)}
+    async function saveCurrentFrameLink(){
+      const gasUrl=document.getElementById("gasUrlInput").value.trim();
+      if(!gasUrl||!currentFrameUrl){alert("تأكد من لصق رابط Apps Script وفتح رابط داخل الإطار أولاً");return}
+      showSt("frameStatus","جاري الحفظ في مجلد حفظ الروابط...","#fff3cd","#856404");
+      try{
+        await fetch(gasUrl,{method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({action:"saveLink",url:currentFrameUrl,title:document.getElementById("searchQuery").value})});
+        showSt("frameStatus","✅ تم حفظ الرابط داخل (مجلد حفظ الروابط) في Google Drive!","#d4edda","#155724");
+      }catch(e){showSt("frameStatus","خطأ: "+e.message,"#f8d7da","#721c24")}
+    }
+  </script>
 </body>
 </html>

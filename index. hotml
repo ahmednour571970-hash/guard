@@ -1,0 +1,2380 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المنظومة القانونية الذكية v11 - بنك القاهرة</title>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.0/mammoth.browser.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{font:16px Tahoma,Arial;background:#f0f4f8;color:#222;margin:0;padding:12px}
+.card,.top{background:#fff;max-width:820px;margin:0 auto 15px;padding:17px;border-radius:13px;box-shadow:0 3px 10px #0001}
+.top{background:linear-gradient(135deg,#1a4b8c,#0d2b52);color:#fff;display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+h3{color:#1a4b8c;border-bottom:2px solid #e5edf7;padding-bottom:9px}
+label{display:block;font-weight:bold;margin-top:11px}
+input,textarea,select{width:100%;padding:11px;margin-top:5px;border:1px solid #bbc5d0;border-radius:8px;font:inherit}
+button{background:#1a4b8c;color:#fff;border:0;border-radius:8px;padding:12px;font:inherit;cursor:pointer;margin-top:8px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.btn{width:100%;font-weight:bold}
+.green{background:#1e7e34}.teal{background:#0d9488}.purple{background:#6f42c1}.dark{background:#343a40}.orange{background:#d97706}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.status{display:none;background:#e7f3ff;padding:12px;border-radius:8px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.case{border:2px solid #1a4b8c;border-radius:10px;padding:13px;margin:14px 0;background:#f8fbff}
+.casehead{background:#1a4b8c;color:#fff;padding:9px;border-radius:7px;display:flex;justify-content:space-between;align-items:center}
+.casehead button{background:#dc3545}
+.note{font-size:13px;color:#596777;line-height:1.8}
+.warning{background:#fff3cd;padding:10px;border-radius:8px;margin-top:10px;white-space:pre-wrap}
+#mainFrame{width:100%;height:400px;border:1px solid #1a4b8c;display:none;margin-top:12px}
+#userAvatar,#liveCam{width:90px;height:90px;border-radius:50%;object-fit:cover;background:#396395}
+#liveCam{display:none}
+#voiceBar{position:sticky;top:5px;z-index:99;background:#111827;color:#fff;padding:12px;border-radius:10px;max-width:820px;margin:0 auto 12px}
+#progWrap{height:17px;background:#dce4ee;border-radius:9px;overflow:hidden;display:none;margin-top:12px}
+#progBar{height:100%;width:0;background:#1e7e34}
+#tvViewer{display:none;background:#101827;color:#fff;padding:12px;border-radius:12px;margin-top:12px}
+#tvScreen{height:60vh;overflow:auto;background:#080d16}
+#tvImage{display:block;width:100%;height:100%;object-fit:contain;transform-origin:center}
+#tvCounter{text-align:center;padding:8px}
+.badge{background:#fff3cd;padding:8px;border-radius:6px;margin-top:8px}
+@media(max-width:500px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="voiceBar">
+<button id="voiceBtn">🎤 تشغيل الوكيل الصوتي</button>
+<select id="voiceLang">
+<option value="ar-EG">العربية المصرية</option>
+<option value="ar-SA">العربية الفصحى</option>
+<option value="en-US">English</option>
+<option value="fr-FR">Français</option>
+</select>
+<div id="voiceStatus" class="note">الوكيل متوقف</div>
+</div>
+
+<div class="top">
+<div>
+<img id="userAvatar" alt="الصورة الشخصية">
+<video id="liveCam" autoplay muted playsinline></video>
+<input type="file" id="avatarFile" accept="image/*" hidden>
+<button id="avatarBtn">صورتي</button>
+<button id="camBtn">فيديو لايف</button>
+</div>
+<div>
+<strong id="liveClock"></strong>
+<div id="gregorianDate"></div>
+<div id="hijriDate"></div>
+<div id="weatherBox">الطقس...</div>
+</div>
+</div>
+
+<div class="card">
+<h3>إعدادات Gemini والربط</h3>
+<label>مفتاح Gemini API</label>
+<input type="password" id="apiKeyInput" autocomplete="off">
+<label>رابط Google Apps Script</label>
+<input id="gasUrlInput" placeholder="رابط Web App المنتهي بـ /exec">
+<button class="btn" id="modelsBtn">جلب نماذج Gemini</button>
+<label>نموذج الاستخراج</label>
+<select id="modelSelect">
+<option value="gemini-2.5-flash">gemini-2.5-flash</option>
+</select>
+<label>نموذج المستشار والوكيل الذكي</label>
+<select id="advisorModel">
+<option value="">استخدام نموذج الاستخراج</option>
+</select>
+<input id="customModel" placeholder="نموذج مخصص اختياري">
+<p class="note">لا تضع مفتاح API داخل GitHub. استخدم بيانات مصرحًا لك بمعالجتها.</p>
+</div>
+
+<div class="card">
+<h3>1. استخراج الأحكام القضائية</h3>
+<label>عدد الأحكام المتوقع</label>
+<input id="expectedCases" type="number" min="1" placeholder="مثال: 25">
+<label>صور وملفات الأحكام</label>
+<input type="file" id="fileInput" multiple accept="image/*,.pdf,.docx">
+<button class="btn" id="previewBtn">معاينة الصور وفحص التكرار</button>
+
+<div id="tvViewer">
+<div id="tvCounter"></div>
+<div id="tvScreen"><img id="tvImage" alt="معاينة الحكم"></div>
+<div id="tvFileName" class="note"></div>
+<div class="grid">
+<button id="prevImageBtn">السابقة</button>
+<button id="nextImageBtn">التالية</button>
+<button id="zoomInBtn">تكبير +</button>
+<button id="zoomOutBtn">تصغير -</button>
+</div>
+<button class="btn orange" id="excludeImageBtn">استبعاد الصورة</button>
+<div id="tvInfo" class="warning"></div>
+</div>
+
+<button class="btn green" id="processBtn">بدء استخراج الأحكام</button>
+<button class="btn dark" id="cancelProcessBtn" disabled>إيقاف المعالجة</button>
+<div id="progWrap"><div id="progBar"></div></div>
+<div id="statusTop" class="status"></div>
+
+<h3>جميع الأحكام المستخرجة</h3>
+<div id="casesContainer"></div>
+
+<h3>الملفات التي تعذرت قراءتها</h3>
+<div id="failedContainer"></div>
+
+<h3>إرسال المستندات دون اعتماد فردي</h3>
+<div id="readyCasesCount" class="warning">لا توجد أحكام مستخرجة.</div>
+<div class="grid">
+<button class="btn green" id="sendDriveBtn" disabled>توليد المستندات الثلاثة في Drive</button>
+<button class="btn teal" id="sendSheetBtn" disabled>إرسال إلى الجدول الأخضر</button>
+</div>
+<button class="btn purple" id="sendBothBtn" disabled>إرسال إلى المسارين معًا</button>
+<button class="btn dark" id="clearBtn">مسح الأحكام وبدء دفعة جديدة</button>
+<div id="statusBottom" class="status"></div>
+</div>
+
+<div class="card">
+<h3>2. المستشار القانوني والترجمة</h3>
+<textarea id="legalQuestion" rows="4" placeholder="اكتب الاستشارة أو النص المطلوب ترجمته"></textarea>
+<input type="file" id="transFile" multiple accept="image/*,.pdf,.docx">
+<div class="grid">
+<button class="btn purple" id="advisorBtn">طلب الرأي القانوني</button>
+<button class="btn" id="translateBtn">ترجمة إلى العربية</button>
+</div>
+<div id="advisorResult" class="status"></div>
+<button class="btn green" id="approveBtn" hidden>اعتماد بعد المراجعة</button>
+</div>
+
+<div class="card">
+<h3>3. البحث والمتصفح المدمج</h3>
+<input id="searchQuery" placeholder="عبارة البحث">
+<div class="grid">
+<button id="ddgBtn">DuckDuckGo</button>
+<button id="bingBtn">Bing</button>
+<button id="googleBtn">Google</button>
+<button id="yahooBtn">Yahoo</button>
+</div>
+<input id="embedUrlInput" placeholder="رابط الصفحة">
+<div class="grid">
+<button id="embedBtn">فتح داخل الإطار</button>
+<button id="newTabBtn">فتح في تبويب جديد</button>
+</div>
+<div id="linkDecision" class="warning" hidden>
+<div id="currentLinkText"></div>
+<div class="grid">
+<button class="green" id="saveLinkBtn">حفظ الرابط في Drive</button>
+<button class="dark" id="dismissLinkBtn">عدم الحفظ</button>
+</div>
+</div>
+<div id="customLinksGrid" class="grid"></div>
+<iframe id="mainFrame" title="المتصفح المدمج"></iframe>
+<div id="frameStatus" class="status"></div>
+</div>
+
+<script>
+"use strict";
+
+const $=id=>document.getElementById(id);
+
+const fieldDefs=[
+["رقم_الدعوى","رقم الدعوى"],
+["سنة_الدعوى","سنة الدعوى"],
+["الدائرة","الدائرة"],
+["تاريخ_الجلسة","تاريخ الحكم"],
+["النوع","النوع"],
+["اسم_المدعى_عليه","اسم المدعى عليه"],
+["العنوان","العنوان"],
+["قسم_الشرطة","قسم الشرطة"],
+["المبلغ_بالارقام","المبلغ بالأرقام"],
+["المبلغ_بالحروف","المبلغ بالحروف"],
+["تاريخ_الاستحقاق","تاريخ الاستحقاق"],
+["العائد_الاتفاقي","العائد الاتفاقي"],
+["عائد_التاخير","عائد التأخير"],
+["تاريخ_بدء_العائد","تاريخ بدء العائد"],
+["جهة_العمل","جهة العمل"],
+["عنوان_جهة_العمل","عنوان جهة العمل"],
+["الوظيفة","الوظيفة"]
+];
+
+const BASE="https://generativelanguage.googleapis.com/v1beta/models";
+const cases=new Map();
+const failedFiles=[];
+
+let files=[],currentIndex=0,zoom=1;
+let busy=false,sending=false,cancelRequested=false;
+let activeController=null,camStream=null,avatarUrl=null;
+let currentFrameUrl="",voiceRec=null,voiceEnabled=false;
+let voiceStarting=false,voiceQueue=Promise.resolve();
+let activeCaseKey=null,caseSerial=0;
+
+const norm=v=>String(v??"").trim();
+const err=e=>e instanceof Error?e.message:String(e);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function message(id,text,bad=false){
+const box=$(id);
+if(!box)return;
+box.style.display="block";
+box.style.background=bad?"#f8d7da":"#e7f3ff";
+box.textContent=text;
+}
+
+function cfg(advisor=false){
+const apiKey=$("apiKeyInput").value.trim();
+const selected=advisor&&$("advisorModel").value
+?$("advisorModel").value:$("modelSelect").value;
+const model=$("customModel").value.trim()||selected;
+
+if(!apiKey)throw Error("أدخل مفتاح Gemini");
+if(!/^[a-zA-Z0-9._-]+$/.test(model))
+throw Error("اسم النموذج غير صالح");
+
+try{sessionStorage.setItem("gemini_key",apiKey)}catch(e){}
+
+return{apiKey,model};
+}
+
+async function jsonFetch(url,options={},timeout=90000){
+const controller=new AbortController();
+activeController=controller;
+const timer=setTimeout(()=>controller.abort(),timeout);
+
+try{
+const response=await fetch(url,{
+...options,
+signal:controller.signal
+});
+
+const text=await response.text();
+let data;
+
+try{
+data=JSON.parse(text);
+}catch(e){
+throw Error("استجابة الخادم ليست JSON صالحًا");
+}
+
+if(!response.ok){
+const error=Error(
+data.error?.message||"HTTP "+response.status
+);
+error.status=response.status;
+throw error;
+}
+
+return data;
+
+}catch(e){
+if(e.name==="AbortError")
+throw Error("انتهى الحد الزمني للطلب أو أُلغيت المعالجة");
+throw e;
+
+}finally{
+clearTimeout(timer);
+if(activeController===controller)
+activeController=null;
+}
+}
+
+async function gemini(parts,c,isJson=false){
+const body={
+contents:[{role:"user",parts}],
+generationConfig:{temperature:.1}
+};
+
+if(isJson){
+body.generationConfig.responseMimeType="application/json";
+}
+
+const result=await jsonFetch(
+BASE+"/"+encodeURIComponent(c.model)+":generateContent",
+{
+method:"POST",
+headers:{
+"Content-Type":"application/json",
+"x-goog-api-key":c.apiKey
+},
+body:JSON.stringify(body)
+}
+);
+
+const text=result.candidates?.[0]?.content?.parts
+?.map(p=>p.text||"").join("");
+
+if(!text){
+throw Error(
+result.promptFeedback?.blockReason||
+result.candidates?.[0]?.finishReason||
+"لم يرجع Gemini نصًا"
+);
+}
+
+return text;
+}
+
+async function geminiRetry(parts,c,isJson=false){
+let last;
+
+for(let attempt=0;attempt<2;attempt++){
+if(cancelRequested)
+throw Error("أُلغيت المعالجة");
+
+try{
+return await gemini(parts,c,isJson);
+}catch(e){
+last=e;
+
+const text=err(e).toLowerCase();
+
+const retryable=
+e.status===429||
+e.status===503||
+/high demand|overload|temporar|resource exhausted/.test(text);
+
+if(!retryable||attempt===1)break;
+
+await sleep(2000);
+}
+}
+
+throw last;
+}
+
+function parseAI(raw){
+if(typeof raw!=="string")
+throw Error("استجابة Gemini غير صالحة");
+
+const text=raw.trim()
+.replace(/^```(?:json)?\s*/i,"")
+.replace(/\s*```$/,"");
+
+try{
+return JSON.parse(text);
+}catch(e){
+throw Error("تعذر تحليل JSON الصادر من Gemini");
+}
+}
+
+async function loadModels(){
+try{
+const c=cfg();
+message("statusTop","جاري جلب النماذج...");
+
+let token="",models=[];
+
+do{
+const url=BASE+
+(token?"?pageToken="+encodeURIComponent(token):"");
+
+const result=await jsonFetch(url,{
+headers:{"x-goog-api-key":c.apiKey}
+});
+
+models.push(...(result.models||[]));
+token=result.nextPageToken||"";
+
+}while(token);
+
+const names=models
+.filter(m=>m.supportedGenerationMethods?.includes("generateContent"))
+.map(m=>m.name.replace(/^models\//,""));
+
+if(!names.length)
+throw Error("لا توجد نماذج متاحة");
+
+$("modelSelect").replaceChildren(
+...names.map(n=>new Option(n,n))
+);
+
+$("advisorModel").replaceChildren(
+new Option("استخدام نموذج الاستخراج",""),
+...names.map(n=>new Option(n,n))
+);
+
+message("statusTop","تم جلب "+names.length+" نموذج");
+
+}catch(e){
+message("statusTop",err(e),true);
+}
+}
+
+async function hashFile(file){
+const digest=await crypto.subtle.digest(
+"SHA-256",
+await file.arrayBuffer()
+);
+
+return Array.from(
+new Uint8Array(digest),
+b=>b.toString(16).padStart(2,"0")
+).join("");
+}
+
+function base64(file){
+return new Promise((resolve,reject)=>{
+const reader=new FileReader();
+
+reader.onload=()=>{
+resolve(String(reader.result).split(",")[1]);
+};
+
+reader.onerror=()=>{
+reject(Error("تعذر قراءة "+file.name));
+};
+
+reader.readAsDataURL(file);
+});
+}
+
+async function filePart(file){
+const name=file.name.toLowerCase();
+
+if(name.endsWith(".docx")){
+if(!window.mammoth)
+throw Error("مكتبة Word غير محملة");
+
+const result=await mammoth.extractRawText({
+arrayBuffer:await file.arrayBuffer()
+});
+
+return{
+text:"مستند "+file.name+"\n"+result.value
+};
+}
+
+if(name.endsWith(".pdf")||file.type==="application/pdf"){
+return{
+inlineData:{
+mimeType:"application/pdf",
+data:await base64(file)
+}
+};
+}
+
+if(file.type.startsWith("image/")){
+const image=await createImageBitmap(file);
+const scale=Math.min(
+1,
+2000/Math.max(image.width,image.height)
+);
+
+const canvas=document.createElement("canvas");
+
+canvas.width=Math.max(1,Math.round(image.width*scale));
+canvas.height=Math.max(1,Math.round(image.height*scale));
+
+canvas.getContext("2d").drawImage(
+image,0,0,canvas.width,canvas.height
+);
+
+image.close();
+
+return{
+inlineData:{
+mimeType:"image/jpeg",
+data:canvas.toDataURL("image/jpeg",.88).split(",")[1]
+}
+};
+}
+
+throw Error("نوع ملف غير مدعوم: "+file.name);
+}
+
+function loadFiles(){
+files=Array.from($("fileInput").files||[])
+.map((file,index)=>({
+file,
+index,
+excluded:false,
+duplicate:false,
+hash:""
+}));
+
+currentIndex=0;
+renderViewer();
+}
+
+function renderViewer(){
+const viewer=$("tvViewer");
+
+if(!files.length){
+viewer.style.display="none";
+return;
+}
+
+viewer.style.display="block";
+
+currentIndex=Math.max(
+0,
+Math.min(currentIndex,files.length-1)
+);
+
+const item=files[currentIndex];
+
+$("tvCounter").textContent=
+"الصورة "+(currentIndex+1)+" من "+files.length;
+
+$("tvFileName").textContent=item.file.name;
+
+$("excludeImageBtn").textContent=
+item.excluded?"إعادة الصورة":"استبعاد الصورة";
+
+$("tvInfo").textContent=
+item.duplicate
+?"هذه الصورة متطابقة رقميًا مع صورة أخرى"
+:item.excluded
+?"هذه الصورة مستبعدة"
+:"الصورة ضمن المعالجة";
+
+const image=$("tvImage");
+
+if(image.dataset.url){
+URL.revokeObjectURL(image.dataset.url);
+}
+
+if(item.file.type.startsWith("image/")){
+const url=URL.createObjectURL(item.file);
+image.dataset.url=url;
+image.src=url;
+image.style.display="block";
+}else{
+image.removeAttribute("src");
+image.style.display="none";
+}
+
+zoom=1;
+image.style.transform="scale(1)";
+}
+
+function moveImage(step){
+if(!files.length)return;
+
+currentIndex=
+(currentIndex+step+files.length)%files.length;
+
+renderViewer();
+}
+
+function changeZoom(step){
+zoom=Math.max(1,Math.min(4,zoom+step));
+$("tvImage").style.transform="scale("+zoom+")";
+}
+
+async function inspectFiles(){
+if(!files.length)loadFiles();
+
+const seen=new Set();
+
+for(const item of files){
+item.hash=await hashFile(item.file);
+item.duplicate=seen.has(item.hash);
+
+if(item.duplicate){
+item.excluded=true;
+}else{
+seen.add(item.hash);
+}
+}
+
+renderViewer();
+
+message(
+"statusTop",
+"الملفات: "+files.length+
+"\nالنسخ الرقمية المتطابقة: "+
+files.filter(x=>x.duplicate).length+
+"\nالمختارة: "+
+files.filter(x=>!x.excluded).length
+);
+}
+
+function normalizeText(value){
+return norm(value)
+.replace(/[أإآ]/g,"ا")
+.replace(/ى/g,"ي")
+.replace(/ة/g,"ه")
+.replace(/[\u064B-\u065F]/g,"")
+.replace(/[^\p{L}\p{N}]/gu,"")
+.toLowerCase();
+}
+
+function normalizeNumber(value){
+const ar="٠١٢٣٤٥٦٧٨٩";
+const fa="۰۱۲۳۴۵۶۷۸۹";
+
+return norm(value)
+.replace(/[٠-٩]/g,x=>ar.indexOf(x))
+.replace(/[۰-۹]/g,x=>fa.indexOf(x))
+.replace(/[,،٬\s]/g,"")
+.replace(/٫/g,".");
+}
+
+function emptyCase(){
+return Object.fromEntries(
+fieldDefs.map(([key])=>[key,""])
+);
+}
+
+function extractionPrompt(){
+return[
+"أنت خبير متخصص في قراءة الأحكام القضائية المصرية.",
+"اقرأ جميع المستندات والصور المرفقة قراءة شاملة ودقيقة.",
+"استخرج كل حكم قضائي مستقل يظهر في الملفات.",
+"قد يتكون الحكم من صفحتين أو أكثر.",
+"قد توجد صور إضافية للصفحة نفسها لتحسين وضوحها.",
+"استفد من جميع الصفحات والصور المتاحة.",
+"اجمع المعلومات المتاحة عن الحكم الواحد.",
+"لا تعتبر كل صورة حكمًا مستقلًا.",
+"لا تدمج بيانات حكمين مختلفين.",
+"لا تتجاهل أي حكم بسبب نقص بعض بياناته.",
+"استخرج أكبر قدر ممكن من البيانات المقروءة.",
+"اهتم برقم الدعوى وسنتها واسم المدعى عليه.",
+"استخرج الدائرة وتاريخ الحكم.",
+"استخرج العنوان وقسم الشرطة.",
+"استخرج المبلغ بالأرقام والحروف.",
+"استخرج العوائد والتواريخ وجهة العمل إن وردت.",
+"اترك أي بيان غير مقروء فارغًا.",
+"لا تختلق بيانات غير موجودة.",
+'أعد JSON بالشكل {"cases":[{}]}.',
+"المفاتيح المطلوبة: "+
+fieldDefs.map(x=>x[0]).join("، ")
+].join("\n");
+}
+
+function extractCases(raw){
+const parsed=parseAI(raw);
+
+if(Array.isArray(parsed))
+return parsed;
+
+if(Array.isArray(parsed?.cases))
+return parsed.cases;
+
+if(Array.isArray(parsed?.الأحكام))
+return parsed.الأحكام;
+
+if(
+parsed&&
+typeof parsed==="object"&&
+(parsed["رقم_الدعوى"]||parsed["اسم_المدعى_عليه"])
+){
+return[parsed];
+}
+
+throw Error(
+"لم يتم العثور على مصفوفة أحكام في الاستجابة"
+);
+}
+
+function caseIdentity(data){
+const number=normalizeNumber(data["رقم_الدعوى"]);
+const year=normalizeNumber(data["سنة_الدعوى"]);
+const name=normalizeText(data["اسم_المدعى_عليه"]);
+const amount=normalizeNumber(data["المبلغ_بالارقام"]);
+
+if(!number||!year||!name)
+return null;
+
+return[
+number,
+year,
+name,
+amount||"غير_محدد"
+].join("|");
+}
+
+function addExtractedCase(data){
+if(
+!data||
+typeof data!=="object"||
+Array.isArray(data)
+){
+return false;
+}
+
+const record=emptyCase();
+
+for(const[field]of fieldDefs){
+record[field]=norm(data[field]);
+}
+
+const key=caseIdentity(record);
+
+if(!key){
+const uniqueKey=
+"incomplete_"+Date.now()+"_"+Math.random();
+
+record._incomplete=true;
+record._conflicts=[];
+
+cases.set(uniqueKey,record);
+return true;
+}
+
+if(cases.has(key)){
+const existing=cases.get(key);
+
+for(const[field]of fieldDefs){
+const oldValue=norm(existing[field]);
+const newValue=norm(record[field]);
+
+if(!oldValue&&newValue){
+existing[field]=newValue;
+}else if(
+oldValue&&
+newValue&&
+normalizeText(oldValue)!==normalizeText(newValue)
+){
+existing._conflicts=existing._conflicts||[];
+
+if(!existing._conflicts.includes(field)){
+existing._conflicts.push(field);
+}
+}
+}
+
+return false;
+}
+
+record._incomplete=false;
+record._conflicts=[];
+
+cases.set(key,record);
+
+return true;
+}
+// ==========================================
+// أزرار الإرسال دون اشتراط الاعتماد
+// ==========================================
+
+function updateButtons(){
+
+const ready=
+!busy &&
+!sending &&
+cases.size>0;
+
+[
+"sendDriveBtn",
+"sendSheetBtn",
+"sendBothBtn"
+].forEach(id=>{
+
+const button=$(id);
+
+if(button){
+button.disabled=!ready;
+}
+
+});
+
+$("readyCasesCount").textContent=
+"إجمالي الأحكام المستخرجة: "+cases.size+
+"\nالأحكام متاحة للإرسال دون اعتماد فردي."+
+"\nالملفات التي فشلت قراءتها: "+failedFiles.length;
+
+}
+
+
+// ==========================================
+// عرض الأحكام المستخرجة
+// ==========================================
+
+function renderCases(){
+
+const root=$("casesContainer");
+root.replaceChildren();
+
+let number=0;
+
+for(const [key,obj] of cases){
+
+number++;
+
+const box=document.createElement("section");
+box.className="case";
+
+const head=document.createElement("div");
+head.className="casehead";
+
+const title=document.createElement("strong");
+
+title.textContent=
+"الحكم "+number+
+" | دعوى "+(obj["رقم_الدعوى"]||"غير محدد")+
+" لسنة "+(obj["سنة_الدعوى"]||"غير محددة");
+
+const del=document.createElement("button");
+del.textContent="حذف";
+
+del.onclick=()=>{
+cases.delete(key);
+renderCases();
+};
+
+head.append(title,del);
+box.append(head);
+
+const state=document.createElement("div");
+state.className="badge";
+
+state.textContent=obj._incomplete
+?"بيانات الحكم غير مكتملة ويمكن استكمالها"
+:"بيانات الحكم مستخرجة وقابلة للتعديل";
+
+box.append(state);
+
+for(const[field,label]of fieldDefs){
+
+const l=document.createElement("label");
+l.textContent=label;
+
+const input=document.createElement("input");
+input.dataset.key=field;
+input.value=obj[field]||"";
+
+input.onfocus=()=>{
+activeCaseKey=key;
+};
+
+input.oninput=()=>{
+obj[field]=input.value;
+};
+
+box.append(l,input);
+
+}
+
+if(obj._conflicts?.length){
+
+const warning=document.createElement("div");
+warning.className="warning";
+
+warning.textContent=
+"توجد بيانات متعارضة تحتاج مراجعة: "+
+obj._conflicts.join("، ");
+
+box.append(warning);
+
+}
+
+const cardLabel=document.createElement("label");
+cardLabel.textContent="صور بطاقة العميل الاختيارية";
+
+const cardInput=document.createElement("input");
+cardInput.type="file";
+cardInput.multiple=true;
+cardInput.accept="image/*";
+
+const cardBtn=document.createElement("button");
+cardBtn.textContent="استخراج بيانات البطاقة";
+
+cardBtn.onclick=()=>{
+extractCard(obj,cardInput);
+};
+
+const employerBtn=document.createElement("button");
+employerBtn.textContent="البحث عن المقر الرئيسي لجهة العمل";
+
+employerBtn.onclick=()=>{
+searchEmployer(obj);
+};
+
+box.append(
+cardLabel,
+cardInput,
+cardBtn,
+employerBtn
+);
+
+root.append(box);
+
+}
+
+renderFailures();
+updateButtons();
+
+}
+
+
+// ==========================================
+// عرض المجموعات التي فشلت قراءتها
+// ==========================================
+
+function renderFailures(){
+
+const root=$("failedContainer");
+root.replaceChildren();
+
+failedFiles.forEach(item=>{
+
+const box=document.createElement("div");
+box.className="warning";
+
+box.textContent=
+"المجموعة "+item.stage+
+"\nالملفات: "+item.files.join("، ")+
+"\nالسبب: "+item.reason;
+
+root.append(box);
+
+});
+
+}
+
+
+// ==========================================
+// استخراج بيانات البطاقة الاختيارية
+// ==========================================
+
+async function extractCard(obj,input){
+
+const selected=Array.from(input.files||[]);
+
+if(!selected.length){
+alert("اختر صورة البطاقة");
+return;
+}
+
+try{
+
+const c=cfg();
+
+const parts=[{
+text:
+"استخرج جهة_العمل والوظيفة فقط "+
+"إذا وردتا صراحة في البطاقة. "+
+"أعد JSON بهذين المفتاحين دون تخمين."
+}];
+
+for(const file of selected){
+parts.push(await filePart(file));
+}
+
+const result=parseAI(
+await geminiRetry(parts,c,true)
+);
+
+for(const field of ["جهة_العمل","الوظيفة"]){
+
+if(norm(result[field])){
+obj[field]=norm(result[field]);
+}
+
+}
+
+renderCases();
+
+message(
+"statusTop",
+"تم استخراج البيانات المتاحة من البطاقة."
+);
+
+}catch(e){
+
+message("statusTop",err(e),true);
+
+}
+
+}
+
+
+// ==========================================
+// البحث عن المقر الرئيسي لجهة العمل
+// ==========================================
+
+function searchEmployer(obj){
+
+const name=norm(obj["جهة_العمل"]);
+
+if(!name){
+alert("جهة العمل غير مذكورة");
+return;
+}
+
+const query=encodeURIComponent(
+name+
+" المقر الرئيسي الإدارة العامة العنوان الرسمي مصر"
+);
+
+openFrame(
+"https://www.google.com/search?q="+query
+);
+
+}
+
+
+// ==========================================
+// المعالجة الرئيسية
+// ==========================================
+
+async function processFiles(){
+
+if(busy||sending)return;
+
+busy=true;
+cancelRequested=false;
+
+$("processBtn").disabled=true;
+$("cancelProcessBtn").disabled=false;
+
+updateButtons();
+
+try{
+
+const config=cfg();
+
+if(!files.length){
+loadFiles();
+}
+
+if(!files.length){
+throw Error("اختر ملفات الأحكام");
+}
+
+await inspectFiles();
+
+const selected=files.filter(
+item=>!item.excluded
+);
+
+if(!selected.length){
+throw Error("لا توجد ملفات للمعالجة");
+}
+
+const CHUNK_SIZE=5;
+const chunks=[];
+
+for(
+let i=0;
+i<selected.length;
+i+=CHUNK_SIZE
+){
+
+chunks.push(
+selected.slice(i,i+CHUNK_SIZE)
+);
+
+}
+
+$("progWrap").style.display="block";
+$("progBar").style.width="0%";
+
+let added=0;
+
+failedFiles.length=0;
+
+for(
+let stage=0;
+stage<chunks.length;
+stage++
+){
+
+if(cancelRequested)break;
+
+const chunk=chunks[stage];
+
+message(
+"statusTop",
+"جاري استخراج الأحكام من المجموعة "+
+(stage+1)+
+" من "+
+chunks.length
+);
+
+try{
+
+const parts=[{
+text:extractionPrompt()
+}];
+
+for(const item of chunk){
+
+parts.push(
+await filePart(item.file)
+);
+
+}
+
+const raw=await geminiRetry(
+parts,
+config,
+true
+);
+
+const extracted=extractCases(raw);
+
+for(const record of extracted){
+
+if(addExtractedCase(record)){
+added++;
+}
+
+}
+
+// عرض النتائج فور انتهاء المجموعة
+renderCases();
+
+}catch(error){
+
+failedFiles.push({
+
+stage:stage+1,
+
+reason:err(error),
+
+files:chunk.map(
+item=>item.file.name
+)
+
+});
+
+}
+
+$("progBar").style.width=
+Math.round(
+((stage+1)/chunks.length)*100
+)+"%";
+
+}
+
+const expected=Number(
+$("expectedCases").value
+)||0;
+
+let report=
+"انتهت معالجة الملفات.\n"+
+"الأحكام الجديدة: "+added+
+"\nإجمالي الأحكام المستخرجة: "+cases.size+
+"\nالمجموعات التي فشلت: "+failedFiles.length;
+
+if(expected){
+
+report+=
+"\nالعدد المتوقع: "+expected;
+
+}
+
+if(failedFiles.length){
+
+report+=
+"\n\nالمجموعات التي تحتاج إعادة معالجة:\n"+
+failedFiles.map(
+item=>
+"المجموعة "+
+item.stage+
+": "+
+item.reason
+).join("\n");
+
+}
+
+if(cancelRequested){
+
+report+=
+"\nتم إيقاف المعالجة بطلبك.";
+
+}
+
+message(
+"statusTop",
+report,
+!!failedFiles.length
+);
+
+renderCases();
+
+}catch(error){
+
+message(
+"statusTop",
+err(error),
+true
+);
+
+}finally{
+
+busy=false;
+
+$("processBtn").disabled=false;
+$("cancelProcessBtn").disabled=true;
+
+updateButtons();
+
+}
+
+}
+
+
+// ==========================================
+// إيقاف المعالجة
+// ==========================================
+
+function cancelProcessing(){
+
+cancelRequested=true;
+
+if(activeController){
+activeController.abort();
+}
+
+message(
+"statusTop",
+"تم طلب إيقاف المعالجة."
+);
+
+}
+
+
+// ==========================================
+// رابط Google Apps Script
+// ==========================================
+
+function gasUrl(){
+
+const url=$("gasUrlInput").value.trim();
+
+if(
+!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(url)
+){
+
+throw Error(
+"رابط Apps Script غير صالح"
+);
+
+}
+
+localStorage.setItem("gas_url",url);
+
+return url;
+
+}
+
+
+// ==========================================
+// إرسال البيانات إلى Apps Script
+// ==========================================
+
+async function postGas(payload){
+
+const url=gasUrl();
+
+const response=await fetch(url,{
+
+method:"POST",
+
+mode:"no-cors",
+
+headers:{
+"Content-Type":"text/plain;charset=utf-8"
+},
+
+body:JSON.stringify(payload)
+
+});
+
+return{
+submitted:true,
+verified:false,
+responseType:response.type
+};
+
+}
+
+
+// ==========================================
+// تصدير جميع الأحكام دون اعتماد
+// ==========================================
+
+function exportCases(){
+
+return [...cases.values()].map(obj=>{
+
+const result={};
+
+for(const[field]of fieldDefs){
+
+result[field]=norm(
+obj[field]
+);
+
+}
+
+return result;
+
+});
+
+}
+
+
+// ==========================================
+// إرسال جميع الأحكام المستخرجة
+// ==========================================
+
+async function sendActions(modes){
+
+if(busy||sending)return;
+
+const data=exportCases();
+
+if(!data.length){
+
+alert("لا توجد أحكام مستخرجة للإرسال");
+
+return;
+
+}
+
+if(!confirm(
+"سيتم إرسال جميع الأحكام المستخرجة "+
+"بالبيانات الحالية، بما فيها الحقول الناقصة. "+
+"هل تريد المتابعة؟"
+)){
+
+return;
+
+}
+
+sending=true;
+
+updateButtons();
+
+let submitted=0;
+
+try{
+
+for(const mode of modes){
+
+const action=
+mode==="sheet"
+?"appendSheetOnly"
+:"generateBatch";
+
+for(
+let i=0;
+i<data.length;
+i+=3
+){
+
+const batch=data.slice(
+i,
+i+3
+);
+
+message(
+"statusBottom",
+"جاري تقديم طلب إرسال "+
+batch.length+
+" أحكام إلى "+
+(
+mode==="sheet"
+?"Google Sheets"
+:"Google Drive"
+)
+);
+
+await postGas({
+
+action:action,
+
+cases:batch
+
+});
+
+submitted++;
+
+}
+
+}
+
+message(
+"statusBottom",
+"تم تقديم "+
+submitted+
+" طلب إرسال.\n"+
+"إجمالي الأحكام المرسلة في الطلبات: "+
+data.length+
+"\nلم يتم تأكيد إنشاء المستندات على الخادم.\n"+
+"راجع Google Drive وGoogle Sheets."
+);
+
+}catch(error){
+
+message(
+"statusBottom",
+"حدث خطأ أثناء الإرسال: "+
+err(error),
+true
+);
+
+}finally{
+
+sending=false;
+
+updateButtons();
+
+}
+
+}
+
+
+// ==========================================
+// مسح النتائج
+// ==========================================
+
+function clearMemory(){
+
+if(busy||sending)return;
+
+if(!confirm("مسح جميع النتائج؟"))return;
+
+cases.clear();
+failedFiles.length=0;
+files=[];
+
+$("fileInput").value="";
+$("tvViewer").style.display="none";
+$("progWrap").style.display="none";
+$("progBar").style.width="0%";
+
+renderCases();
+
+message(
+"statusTop",
+"تم مسح النتائج."
+);
+
+}
+
+
+// ==========================================
+// المستشار القانوني
+// ==========================================
+
+async function askAdvisor(){
+
+try{
+
+const c=cfg(true);
+const question=$("legalQuestion").value.trim();
+
+if(!question){
+throw Error("اكتب الاستشارة");
+}
+
+message(
+"advisorResult",
+"جاري إعداد الرأي القانوني..."
+);
+
+const answer=await geminiRetry([{
+
+text:
+"قدم تحليلًا قانونيًا أوليًا وفق القانون المصري. "+
+"لا تختلق أحكامًا أو مواد قانونية. "+
+"وضح ما يحتاج مراجعة مختص.\n"+
+question
+
+}],c);
+
+message(
+"advisorResult",
+answer
+);
+
+$("approveBtn").hidden=false;
+
+}catch(error){
+
+message(
+"advisorResult",
+err(error),
+true
+);
+
+}
+
+}
+
+
+// ==========================================
+// الترجمة
+// ==========================================
+
+async function translate(){
+
+try{
+
+const c=cfg(true);
+const text=$("legalQuestion").value.trim();
+
+const selected=Array.from(
+$("transFile").files||[]
+);
+
+if(!text&&!selected.length){
+
+throw Error(
+"اكتب نصًا أو اختر ملفات"
+);
+
+}
+
+const parts=[{
+
+text:
+"ترجم إلى العربية الفصحى بدقة، "+
+"مع الحفاظ على الأسماء والأرقام والمعنى القانوني:\n"+
+text
+
+}];
+
+for(const file of selected){
+
+parts.push(
+await filePart(file)
+);
+
+}
+
+message(
+"advisorResult",
+"جاري الترجمة..."
+);
+
+const answer=await geminiRetry(
+parts,
+c
+);
+
+message(
+"advisorResult",
+answer
+);
+
+$("approveBtn").hidden=true;
+
+}catch(error){
+
+message(
+"advisorResult",
+err(error),
+true
+);
+
+}
+
+}
+
+
+// ==========================================
+// الروابط والمتصفح
+// ==========================================
+
+function safeUrl(text){
+
+const value=norm(text);
+
+if(!value){
+throw Error("الرابط فارغ");
+}
+
+const url=new URL(
+/^https?:\/\//i.test(value)
+?value
+:"https://"+value
+);
+
+if(
+!["http:","https:"].includes(url.protocol)
+){
+
+throw Error("الرابط غير مسموح");
+
+}
+
+return url.href;
+
+}
+
+function showLinkDecision(url){
+
+currentFrameUrl=url;
+
+$("linkDecision").hidden=false;
+
+$("currentLinkText").textContent=url;
+
+}
+
+function openFrame(text){
+
+try{
+
+const url=safeUrl(text);
+
+$("mainFrame").src=url;
+
+$("mainFrame").style.display="block";
+
+showLinkDecision(url);
+
+message(
+"frameStatus",
+"تم طلب فتح الرابط داخل الإطار. "+
+"إذا منع الموقع التضمين افتحه في تبويب جديد."
+);
+
+}catch(error){
+
+message(
+"frameStatus",
+err(error),
+true
+);
+
+}
+
+}
+
+function search(engine){
+
+const query=norm(
+$("searchQuery").value
+);
+
+if(!query)return;
+
+const encoded=encodeURIComponent(query);
+
+const urls={
+
+bing:
+"https://www.bing.com/search?q="+encoded,
+
+ddg:
+"https://duckduckgo.com/?q="+encoded,
+
+google:
+"https://www.google.com/search?q="+encoded,
+
+yahoo:
+"https://search.yahoo.com/search?p="+encoded
+
+};
+
+openFrame(urls[engine]);
+
+}
+
+async function saveLink(){
+
+try{
+
+if(!currentFrameUrl){
+
+throw Error("لا يوجد رابط للحفظ");
+
+}
+
+await postGas({
+
+action:"saveLink",
+
+url:currentFrameUrl,
+
+title:$("searchQuery").value
+
+});
+
+message(
+"frameStatus",
+"تم تقديم طلب حفظ الرابط. راجع Drive."
+);
+
+$("linkDecision").hidden=true;
+
+}catch(error){
+
+message(
+"frameStatus",
+err(error),
+true
+);
+
+}
+
+}
+
+function customLinks(){
+
+const root=$("customLinksGrid");
+
+root.replaceChildren();
+
+for(let i=1;i<=8;i++){
+
+const wrap=document.createElement("div");
+
+const input=document.createElement("input");
+
+input.placeholder="الرابط السريع "+i;
+
+input.value=
+localStorage.getItem("clink_"+i)||"";
+
+const button=document.createElement("button");
+
+button.textContent="حفظ وفتح";
+
+button.onclick=()=>{
+
+try{
+
+const url=safeUrl(input.value);
+
+localStorage.setItem(
+"clink_"+i,
+url
+);
+
+openFrame(url);
+
+}catch(error){
+
+alert(err(error));
+
+}
+
+};
+
+wrap.append(input,button);
+
+root.append(wrap);
+
+}
+
+}
+
+
+// ==========================================
+// الساعة والتاريخ
+// ==========================================
+
+function clock(){
+
+const date=new Date();
+
+$("liveClock").textContent=
+date.toLocaleTimeString("ar-EG");
+
+$("gregorianDate").textContent=
+date.toLocaleDateString(
+"ar-EG",
+{dateStyle:"full"}
+);
+
+try{
+
+$("hijriDate").textContent=
+new Intl.DateTimeFormat(
+"ar-SA-u-ca-islamic",
+{dateStyle:"full"}
+).format(date);
+
+}catch(error){
+
+$("hijriDate").textContent=
+"التاريخ الهجري غير متاح";
+
+}
+
+}
+
+
+// ==========================================
+// الطقس
+// ==========================================
+
+async function weather(){
+
+try{
+
+const result=await jsonFetch(
+"https://api.open-meteo.com/v1/forecast?latitude=30.08&longitude=31.28&current=temperature_2m"
+);
+
+$("weatherBox").textContent=
+"القاهرة: "+
+result.current.temperature_2m+
+"°C";
+
+}catch(error){
+
+$("weatherBox").textContent=
+"الطقس غير متاح";
+
+}
+
+}
+
+
+// ==========================================
+// الكاميرا
+// ==========================================
+
+async function camera(){
+
+if(camStream){
+
+camStream.getTracks().forEach(
+track=>track.stop()
+);
+
+camStream=null;
+
+$("liveCam").style.display="none";
+$("userAvatar").style.display="block";
+
+$("camBtn").textContent="فيديو لايف";
+
+return;
+
+}
+
+try{
+
+camStream=
+await navigator.mediaDevices.getUserMedia({
+
+video:{facingMode:"user"},
+
+audio:false
+
+});
+
+$("liveCam").srcObject=camStream;
+
+await $("liveCam").play();
+
+$("liveCam").style.display="block";
+$("userAvatar").style.display="none";
+
+$("camBtn").textContent="إيقاف الفيديو";
+
+}catch(error){
+
+alert(
+"تعذر تشغيل الكاميرا: "+
+err(error)
+);
+
+}
+
+}
+
+
+// ==========================================
+// الوكيل الصوتي
+// ==========================================
+
+function stopVoice(){
+
+voiceEnabled=false;
+voiceStarting=false;
+
+if(voiceRec){
+
+try{
+voiceRec.abort();
+}catch(e){}
+
+}
+
+$("voiceBtn").textContent=
+"🎤 تشغيل الوكيل الصوتي";
+
+$("voiceStatus").textContent=
+"تم إيقاف الوكيل";
+
+}
+
+function startVoice(){
+
+if(!voiceEnabled||voiceStarting)return;
+
+const SR=
+window.SpeechRecognition||
+window.webkitSpeechRecognition;
+
+if(!SR){
+
+stopVoice();
+
+alert(
+"التعرف الصوتي غير مدعوم"
+);
+
+return;
+
+}
+
+voiceStarting=true;
+
+voiceRec=new SR();
+
+voiceRec.lang=$("voiceLang").value;
+voiceRec.continuous=true;
+voiceRec.interimResults=false;
+
+voiceRec.onstart=()=>{
+
+voiceStarting=false;
+
+$("voiceStatus").textContent=
+"الوكيل يستمع";
+
+};
+
+voiceRec.onresult=event=>{
+
+for(
+let i=event.resultIndex;
+i<event.results.length;
+i++
+){
+
+if(!event.results[i].isFinal)continue;
+
+const spoken=
+event.results[i][0].transcript;
+
+$("voiceStatus").textContent=
+"سمعت: "+spoken;
+
+voiceQueue=voiceQueue
+.then(()=>voiceIntent(spoken))
+.catch(error=>{
+
+$("voiceStatus").textContent=
+err(error);
+
+});
+
+}
+
+};
+
+voiceRec.onerror=event=>{
+
+$("voiceStatus").textContent=
+"خطأ الصوت: "+event.error;
+
+if(
+[
+"not-allowed",
+"service-not-allowed",
+"audio-capture"
+].includes(event.error)
+){
+
+stopVoice();
+
+}
+
+};
+
+voiceRec.onend=()=>{
+
+voiceStarting=false;
+
+if(voiceEnabled){
+
+setTimeout(startVoice,500);
+
+}
+
+};
+
+try{
+
+voiceRec.start();
+
+}catch(error){
+
+voiceStarting=false;
+
+$("voiceStatus").textContent=
+err(error);
+
+}
+
+}
+
+function toggleVoiceCommander(){
+
+if(voiceEnabled){
+
+stopVoice();
+
+return;
+
+}
+
+voiceEnabled=true;
+
+$("voiceBtn").textContent=
+"إيقاف الوكيل الصوتي";
+
+startVoice();
+
+}
+
+function findVoiceTarget(field){
+
+if(
+[
+"legalQuestion",
+"searchQuery",
+"embedUrlInput",
+"expectedCases"
+].includes(field)
+){
+
+return $(field);
+
+}
+
+if(
+!fieldDefs.some(
+item=>item[0]===field
+)
+){
+
+return null;
+
+}
+
+const boxes=[
+...$("casesContainer").querySelectorAll(".case")
+];
+
+const index=[
+...cases.keys()
+].indexOf(activeCaseKey);
+
+const box=boxes[index]||boxes[0];
+
+return box?.querySelector(
+'input[data-key="'+field+'"]'
+)||null;
+
+}
+
+async function voiceIntent(spoken){
+
+try{
+
+const c=cfg(true);
+
+const allowed=
+fieldDefs.map(item=>item[0])
+.concat([
+
+"legalQuestion",
+"searchQuery",
+"embedUrlInput",
+"expectedCases"
+
+]);
+
+const prompt=
+"حلل الأمر الصوتي وأعد JSON بالمفاتيح "+
+"action وfield وvalue. "+
+"الأوامر: set,append,clear,focus,advise,translate,search,open,models. "+
+"الحقول: "+allowed.join("، ")+
+". افهم العربية المصرية والفصحى والإنجليزية والفرنسية. "+
+"لا تنفذ إرسال البيانات أو حذف الأحكام صوتيًا. "+
+"الأمر: "+spoken;
+
+const cmd=parseAI(
+await geminiRetry(
+[{text:prompt}],
+c,
+true
+)
+);
+
+const action=norm(cmd.action);
+
+const target=findVoiceTarget(
+norm(cmd.field)
+);
+
+const value=norm(cmd.value);
+
+if(
+["set","append","clear","focus"].includes(action)
+&&target
+){
+
+if(action==="set"){
+target.value=value;
+}
+
+if(action==="append"){
+target.value+=value;
+}
+
+if(action==="clear"){
+target.value="";
+}
+
+target.dispatchEvent(
+new Event("input",{bubbles:true})
+);
+
+target.focus();
+
+target.scrollIntoView({
+
+behavior:"smooth",
+
+block:"center"
+
+});
+
+}else if(action==="advise"){
+
+$("legalQuestion").value=value||spoken;
+
+await askAdvisor();
+
+}else if(action==="translate"){
+
+$("legalQuestion").value=value||spoken;
+
+await translate();
+
+}else if(action==="search"){
+
+$("searchQuery").value=value||spoken;
+
+search("ddg");
+
+}else if(action==="open"){
+
+openFrame(value);
+
+}else if(action==="models"){
+
+await loadModels();
+
+}else{
+
+throw Error(
+"الأمر غير معروف أو الحقل غير موجود"
+);
+
+}
+
+$("voiceStatus").textContent=
+"تم تنفيذ: "+spoken;
+
+}catch(error){
+
+$("voiceStatus").textContent=
+"تعذر تنفيذ الأمر: "+
+err(error);
+
+}
+
+}
+
+
+// ==========================================
+// تهيئة البرنامج
+// ==========================================
+
+function initialize(){
+
+try{
+
+$("apiKeyInput").value=
+sessionStorage.getItem("gemini_key")||"";
+
+}catch(e){}
+
+try{
+
+$("gasUrlInput").value=
+localStorage.getItem("gas_url")||"";
+
+}catch(e){}
+
+$("modelsBtn").onclick=loadModels;
+
+$("fileInput").onchange=loadFiles;
+
+$("previewBtn").onclick=async()=>{
+
+try{
+
+await inspectFiles();
+
+}catch(error){
+
+message(
+"statusTop",
+err(error),
+true
+);
+
+}
+
+};
+
+$("prevImageBtn").onclick=()=>moveImage(-1);
+
+$("nextImageBtn").onclick=()=>moveImage(1);
+
+$("zoomInBtn").onclick=()=>changeZoom(.5);
+
+$("zoomOutBtn").onclick=()=>changeZoom(-.5);
+
+$("excludeImageBtn").onclick=()=>{
+
+if(!files.length)return;
+
+files[currentIndex].excluded=
+!files[currentIndex].excluded;
+
+renderViewer();
+
+};
+
+$("processBtn").onclick=processFiles;
+
+$("cancelProcessBtn").onclick=cancelProcessing;
+
+$("sendDriveBtn").onclick=()=>{
+sendActions(["drive"]);
+};
+
+$("sendSheetBtn").onclick=()=>{
+sendActions(["sheet"]);
+};
+
+$("sendBothBtn").onclick=()=>{
+sendActions(["drive","sheet"]);
+};
+
+$("clearBtn").onclick=clearMemory;
+
+$("advisorBtn").onclick=askAdvisor;
+
+$("translateBtn").onclick=translate;
+
+$("approveBtn").onclick=()=>{
+
+message(
+"advisorResult",
+"[تمت المراجعة يدويًا]\n"+
+$("advisorResult").textContent
+);
+
+$("approveBtn").hidden=true;
+
+};
+
+$("ddgBtn").onclick=()=>search("ddg");
+
+$("bingBtn").onclick=()=>search("bing");
+
+$("googleBtn").onclick=()=>search("google");
+
+$("yahooBtn").onclick=()=>search("yahoo");
+
+$("embedBtn").onclick=()=>{
+
+openFrame(
+$("embedUrlInput").value
+);
+
+};
+
+$("newTabBtn").onclick=()=>{
+
+try{
+
+window.open(
+
+safeUrl(
+$("embedUrlInput").value||
+currentFrameUrl
+),
+
+"_blank",
+
+"noopener,noreferrer"
+
+);
+
+}catch(error){
+
+alert(err(error));
+
+}
+
+};
+
+$("saveLinkBtn").onclick=saveLink;
+
+$("dismissLinkBtn").onclick=()=>{
+
+$("linkDecision").hidden=true;
+
+};
+
+$("voiceBtn").onclick=toggleVoiceCommander;
+
+$("camBtn").onclick=camera;
+
+$("avatarBtn").onclick=()=>{
+
+$("avatarFile").click();
+
+};
+
+$("avatarFile").onchange=event=>{
+
+const file=event.target.files[0];
+
+if(!file)return;
+
+if(avatarUrl){
+
+URL.revokeObjectURL(avatarUrl);
+
+}
+
+avatarUrl=URL.createObjectURL(file);
+
+$("userAvatar").src=avatarUrl;
+
+};
+
+customLinks();
+
+clock();
+
+setInterval(clock,1000);
+
+weather();
+
+renderCases();
+
+}
+
+initialize();
+
+</script>
+</body>
+</html>

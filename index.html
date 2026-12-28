@@ -7,7 +7,7 @@
   <title>استخراج الأحكام ورفعها إلى Google Drive</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.umd.js"></script>
+  <script id="docxLibrary" src="https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.umd.cjs"></script>
   <style>
     :root {
       font-family: Tahoma, Arial, sans-serif;
@@ -68,12 +68,16 @@
     .judgment { border: 1px solid #d7e0ea; background: #fbfcfe; }
     .judgment h3 { margin: 0 0 8px; font-size: 1rem; }
     .judgment textarea { min-height: 150px; }
+    .case-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .case-fields label { margin-top: 5px; font-size: .9rem; }
+    .template-preview { padding: 12px; border: 1px solid #d7e0ea; border-radius: 7px; background: #fff; white-space: pre-wrap; line-height: 1.8; overflow-wrap: anywhere; }
     .judgment-links a { display: inline-block; margin: 8px 12px 0 0; }
     #judgments:empty, #fileResults:empty { display: none; }
     @media (max-width: 600px) {
       section { padding: 15px; }
       header h1 { font-size: 1.2rem; }
       .row button { width: 100%; }
+      .case-fields { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -121,9 +125,10 @@
 
     <section aria-labelledby="uploadHeading">
       <h2 id="uploadHeading">3. إنشاء ملفات Word ورفعها</h2>
-      <p class="muted">راجع النص المستخرج وعدّله عند الحاجة. سيُنشأ ملف DOCX مستقل لكل حكم ثم يُرفع إلى Drive، ويُتحقق من وجوده قبل عرض رابطه.</p>
+      <p class="muted">اختر نموذجًا لكل حكم، وراجع النص والحقول المنظمة وعدّلها عند الحاجة. يعرض البرنامج معاينة النموذج المملوء قبل إنشاء ملف DOCX ورفعه إلى Drive.</p>
       <div id="judgments"></div>
       <button id="createUpload" type="button" disabled>إنشاء مستند لكل حكم ورفعه إلى Drive</button>
+      <div id="docxLibraryStatus" class="status" role="status" aria-live="polite"></div>
       <div id="uploadStatus" class="status" role="status" aria-live="polite">لم تُستخرج أحكام بعد.</div>
     </section>
   </main>
@@ -132,6 +137,88 @@
     "use strict";
 
     const $ = id => document.getElementById(id);
+    const fieldDefs = [
+      { key: "رقم_الدعوى", label: "رقم الدعوى" },
+      { key: "سنة_الدعوى", label: "سنة الدعوى" },
+      { key: "الدائرة", label: "الدائرة" },
+      { key: "تاريخ_الجلسة", label: "تاريخ الحكم/الجلسة" },
+      { key: "النوع", label: "النوع" },
+      { key: "اسم_المدعى_عليه", label: "اسم المدعى عليه" },
+      { key: "العنوان", label: "العنوان" },
+      { key: "قسم_الشرطة", label: "قسم الشرطة" },
+      { key: "المبلغ_بالارقام", label: "المبلغ بالأرقام" },
+      { key: "المبلغ_بالحروف", label: "المبلغ بالحروف" },
+      { key: "تاريخ_الاستحقاق", label: "تاريخ الاستحقاق" },
+      { key: "العائد_الاتفاقي", label: "العائد الاتفاقي" },
+      { key: "عائد_التاخير", label: "عائد التأخير" },
+      { key: "تاريخ_بدء_العائد", label: "تاريخ بدء العائد" },
+      { key: "جهة_العمل", label: "جهة العمل" },
+      { key: "عنوان_جهة_العمل", label: "عنوان جهة العمل" },
+      { key: "الوظيفة", label: "الوظيفة" }
+    ];
+    const legalTemplates = [
+      {
+        id: "judgment-copy",
+        name: "نسخة الحكم وبياناته",
+        description: "نسخة منظمة من النص الأصلي مع بيانات الحكم المستخرجة.",
+        blocks: [
+          { type: "title", text: "بيانات الحكم القضائي" },
+          { type: "body", text: "رقم الدعوى: {{رقم_الدعوى}}    السنة: {{سنة_الدعوى}}" },
+          { type: "body", text: "الدائرة: {{الدائرة}}    تاريخ الحكم/الجلسة: {{تاريخ_الجلسة}}" },
+          { type: "body", text: "النوع: {{النوع}}    المدعى عليه: {{اسم_المدعى_عليه}}" },
+          { type: "heading", text: "النص الأصلي المستخرج" },
+          { type: "body", text: "{{originalText}}" }
+        ]
+      },
+      {
+        id: "case-information",
+        name: "نموذج بيانات الدعوى",
+        description: "نموذج لتجميع حقول الدعوى كما ظهرت في المستند، دون إضافة بيانات غير مستخرجة.",
+        blocks: [
+          { type: "title", text: "نموذج بيانات الدعوى" },
+          { type: "body", text: "رقم الدعوى: {{رقم_الدعوى}}" },
+          { type: "body", text: "سنة الدعوى: {{سنة_الدعوى}}" },
+          { type: "body", text: "الدائرة: {{الدائرة}}" },
+          { type: "body", text: "تاريخ الحكم/الجلسة: {{تاريخ_الجلسة}}" },
+          { type: "body", text: "نوع الدعوى/الحكم: {{النوع}}" },
+          { type: "body", text: "اسم المدعى عليه: {{اسم_المدعى_عليه}}" },
+          { type: "body", text: "العنوان: {{العنوان}}" },
+          { type: "body", text: "قسم الشرطة: {{قسم_الشرطة}}" },
+          { type: "body", text: "المبلغ بالأرقام: {{المبلغ_بالارقام}}" },
+          { type: "body", text: "المبلغ بالحروف: {{المبلغ_بالحروف}}" },
+          { type: "body", text: "تاريخ الاستحقاق: {{تاريخ_الاستحقاق}}" },
+          { type: "body", text: "العائد الاتفاقي: {{العائد_الاتفاقي}}" },
+          { type: "body", text: "عائد التأخير: {{عائد_التاخير}}" },
+          { type: "body", text: "تاريخ بدء العائد: {{تاريخ_بدء_العائد}}" },
+          { type: "body", text: "جهة العمل: {{جهة_العمل}}" },
+          { type: "body", text: "عنوان جهة العمل: {{عنوان_جهة_العمل}}" },
+          { type: "body", text: "الوظيفة: {{الوظيفة}}" },
+          { type: "heading", text: "النص الأصلي المستخرج" },
+          { type: "body", text: "{{originalText}}" }
+        ]
+      },
+      {
+        id: "payment-demand-draft",
+        name: "مسودة مطالبة مالية (للمراجعة)",
+        description: "مسودة عامة تُملأ بالحقول المتاحة، وتحتاج استكمال ومراجعة قانونية قبل استخدامها.",
+        blocks: [
+          { type: "title", text: "مسودة مطالبة مالية — للمراجعة" },
+          { type: "body", text: "إلى السيد/ {{اسم_المدعى_عليه}}" },
+          { type: "body", text: "العنوان: {{العنوان}}" },
+          { type: "body", text: "مرجع الدعوى: {{رقم_الدعوى}} لسنة {{سنة_الدعوى}} — {{الدائرة}}" },
+          { type: "body", text: "الموضوع/النوع كما ورد بالمستند: {{النوع}}" },
+          { type: "body", text: "قيمة المبلغ: {{المبلغ_بالارقام}} ({{المبلغ_بالحروف}})" },
+          { type: "body", text: "تاريخ الاستحقاق: {{تاريخ_الاستحقاق}}" },
+          { type: "body", text: "العائد الاتفاقي: {{العائد_الاتفاقي}}" },
+          { type: "body", text: "عائد التأخير: {{عائد_التاخير}}" },
+          { type: "body", text: "تاريخ بدء العائد: {{تاريخ_بدء_العائد}}" },
+          { type: "body", text: "يرجى استكمال صفة مقدم المطالبة وسببها وسندها والمطلوب تحديدًا قبل اعتماد هذه المسودة أو استعمالها." },
+          { type: "body", text: "هذه مسودة تنظيمية وليست مستندًا قانونيًا معتمدًا؛ تُراجع جميع بياناتها وصياغتها بمعرفة مختص." },
+          { type: "heading", text: "مرجع النص الأصلي" },
+          { type: "body", text: "{{originalText}}" }
+        ]
+      }
+    ];
     const state = {
       accessToken: null,
       tokenExpiresAt: 0,
@@ -140,6 +227,7 @@
     };
     const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     const MAX_INLINE_FILE_SIZE = 15 * 1024 * 1024;
+    const MISSING_FIELD = "[غير مذكور في المستند]";
 
     function setStatus(element, message, kind = "") {
       element.textContent = message;
@@ -358,12 +446,22 @@
       const key = requireValue(getGeminiKey(), "أدخل Gemini API Key.");
       const model = requireValue($("modelSelect").value, "اختر نموذج Gemini.");
       const parts = await getGeminiParts(file);
+      const fieldProperties = Object.fromEntries(
+        fieldDefs.map(field => [field.key, { type: "STRING" }])
+      );
+      const requiredFields = fieldDefs.map(field => field.key);
       parts.push({
         text:
           "استخرج الأحكام القضائية الموجودة في الملف. أعد JSON فقط بالشكل " +
-          '{"judgments":[{"title":"عنوان موجز للحكم","text":"النص الكامل للحكم"}]}. ' +
-          "افصل كل حكم مستقل في عنصر، وحافظ على نص الحكم كما ورد دون اختلاق أو تلخيص. " +
-          "إذا لم يوجد حكم قضائي فأعد {\"judgments\":[]}."
+          '{"judgments":[{"title":"عنوان موجز للحكم","originalText":"النص الكامل كما ورد","fields":{' +
+          requiredFields.map(field => '"' + field + '":""').join(",") +
+          "}}]}. " +
+          "افصل كل حكم مستقل في عنصر، وانسخ النص الأصلي كاملًا دون اختلاق أو تلخيص. " +
+          "املأ الحقول المنظمة فقط إذا ظهرت قيمتها صراحة في نص الحكم أو المستند؛ " +
+          "اترك القيمة كسلسلة فارغة إذا كانت ناقصة أو غير مقروءة. لا تستنتج أو تخمّن أي قيمة. " +
+          "إذا لم يوجد حكم قضائي فأعد {\"judgments\":[]}.\n" +
+          "تعريف الحقول: " +
+          fieldDefs.map(field => field.key + " = " + field.label).join("؛ ")
       });
 
       const response = await fetch(
@@ -387,9 +485,14 @@
                       type: "OBJECT",
                       properties: {
                         title: { type: "STRING" },
-                        text: { type: "STRING" }
+                        originalText: { type: "STRING" },
+                        fields: {
+                          type: "OBJECT",
+                          properties: fieldProperties,
+                          required: requiredFields
+                        }
                       },
-                      required: ["title", "text"]
+                      required: ["title", "originalText", "fields"]
                     }
                   }
                 },
@@ -419,18 +522,71 @@
         throw new Error("استجابة Gemini لا تحتوي قائمة أحكام صالحة.");
       }
       return parsed.judgments
-        .map(item => ({
-          title: String(item.title || "").trim(),
-          text: String(item.text || "").trim(),
-          source: file.name
+        .map(item => {
+          const originalText = item && typeof item.originalText === "string"
+            ? item.originalText
+            : "";
+          const extractedFields = item && item.fields && typeof item.fields === "object"
+            ? item.fields
+            : {};
+          const fields = Object.fromEntries(
+            fieldDefs.map(field => [
+              field.key,
+              typeof extractedFields[field.key] === "string" ||
+              typeof extractedFields[field.key] === "number"
+                ? String(extractedFields[field.key]).trim()
+                : ""
+            ])
+          );
+          return {
+            title: item && typeof item.title === "string" ? item.title.trim() : "",
+            originalText,
+            text: originalText,
+            fields,
+            templateId: "judgment-copy",
+            source: file.name
+          };
+        })
+        .filter(item => item.originalText.trim());
+    }
+
+    function fillTemplate(template, judgment) {
+      const fields = judgment.fields || {};
+      return template.blocks
+        .map(block => block.text.replace(/\{\{([^{}]+)\}\}/g, (placeholder, key) => {
+          if (key === "originalText") return judgment.text || MISSING_FIELD;
+          const value = String(fields[key] || "").trim();
+          return value || MISSING_FIELD;
         }))
-        .filter(item => item.text);
+        .join("\n\n");
+    }
+
+    function makeFieldEditor(field, judgment, index, preview) {
+      const label = document.createElement("label");
+      label.textContent = field.label;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = judgment.fields[field.key] || "";
+      input.setAttribute("aria-label", field.label + " للحكم " + (index + 1));
+      input.addEventListener("input", () => {
+        judgment.fields[field.key] = input.value;
+        preview.textContent = fillTemplate(
+          legalTemplates.find(template => template.id === judgment.templateId) || legalTemplates[0],
+          judgment
+        );
+      });
+      label.appendChild(input);
+      return label;
     }
 
     function renderJudgments() {
       const container = $("judgments");
       container.replaceChildren();
       state.judgments.forEach((judgment, index) => {
+        if (!judgment.fields) judgment.fields = Object.fromEntries(fieldDefs.map(field => [field.key, ""]));
+        if (!legalTemplates.some(template => template.id === judgment.templateId)) {
+          judgment.templateId = legalTemplates[0].id;
+        }
         const card = document.createElement("article");
         card.className = "judgment";
         const heading = document.createElement("h3");
@@ -438,14 +594,46 @@
         const source = document.createElement("p");
         source.className = "muted";
         source.textContent = "المصدر: " + judgment.source;
+        const templateLabel = document.createElement("label");
+        templateLabel.textContent = "النموذج القانوني لهذا الحكم";
+        const templateSelect = document.createElement("select");
+        templateSelect.setAttribute("aria-label", "النموذج القانوني للحكم " + (index + 1));
+        for (const template of legalTemplates) {
+          templateSelect.add(new Option(template.name + " — " + template.description, template.id));
+        }
+        templateSelect.value = judgment.templateId;
+        const fieldsHeading = document.createElement("h4");
+        fieldsHeading.textContent = "الحقول المستخرجة (القيم غير الواردة تُترك فارغة)";
+        const fields = document.createElement("div");
+        fields.className = "case-fields";
+        const previewHeading = document.createElement("h4");
+        previewHeading.textContent = "معاينة النموذج بعد ملء الحقول";
+        const preview = document.createElement("pre");
+        preview.className = "template-preview";
+        const updatePreview = () => {
+          judgment.templateId = templateSelect.value;
+          const selectedTemplate = legalTemplates.find(template => template.id === judgment.templateId);
+          preview.textContent = fillTemplate(selectedTemplate, judgment);
+        };
+        templateSelect.addEventListener("change", updatePreview);
+        for (const field of fieldDefs) {
+          fields.appendChild(makeFieldEditor(field, judgment, index, preview));
+        }
         const editor = document.createElement("textarea");
-        editor.setAttribute("aria-label", "نص الحكم " + (index + 1));
+        editor.setAttribute("aria-label", "النص الأصلي للحكم " + (index + 1));
         editor.value = judgment.text;
         editor.addEventListener("input", () => {
           state.judgments[index].text = editor.value;
+          updatePreview();
           $("createUpload").disabled = state.busy || !state.judgments.some(item => item.text.trim());
         });
-        card.append(heading, source, editor);
+        const originalHeading = document.createElement("h4");
+        originalHeading.textContent = "النص الأصلي المستخرج (يمكن تعديله قبل التوليد)";
+        card.append(
+          heading, source, templateLabel, templateSelect, fieldsHeading, fields,
+          previewHeading, preview, originalHeading, editor
+        );
+        updatePreview();
         container.appendChild(card);
       });
       $("createUpload").disabled = state.busy || !state.judgments.some(item => item.text.trim());
@@ -495,11 +683,48 @@
       }
     });
 
+    function requireDocxLibrary() {
+      const library = window.docx;
+      if (!library) {
+        throw new Error(
+          "تعذّر تحميل مكتبة DOCX من jsDelivr. تحقق من الاتصال بالإنترنت أو إتاحة CDN ثم أعد تحميل الصفحة."
+        );
+      }
+      if (
+        typeof library.Document !== "function" ||
+        typeof library.Paragraph !== "function" ||
+        typeof library.TextRun !== "function" ||
+        !library.Packer ||
+        typeof library.Packer.toBlob !== "function" ||
+        !library.AlignmentType
+      ) {
+        throw new Error("مكتبة DOCX محمّلة لكن واجهة إنشاء المستندات غير مكتملة أو غير متوافقة.");
+      }
+      return library;
+    }
+
+    function showDocxLibraryStatus() {
+      try {
+        requireDocxLibrary();
+        setStatus(
+          $("docxLibraryStatus"),
+          "مكتبة DOCX محمّلة. تم التحقق من Document وParagraph وTextRun وPacker.toBlob.",
+          "success"
+        );
+      } catch (error) {
+        setStatus($("docxLibraryStatus"), describeError(error), "error");
+      }
+    }
+
+    showDocxLibraryStatus();
+
     function makeWordParagraph(text, options = {}) {
-      const { Paragraph, TextRun, AlignmentType } = docx;
+      const { Paragraph, TextRun, AlignmentType } = requireDocxLibrary();
       return new Paragraph({
         bidirectional: true,
-        alignment: options.center ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
+        alignment: options.center
+          ? AlignmentType.CENTER
+          : AlignmentType.JUSTIFIED,
         spacing: { after: 180, line: 360 },
         children: [new TextRun({
           text,
@@ -511,15 +736,21 @@
     }
 
     async function createWordBlob(judgment, index) {
-      requireValue(window.docx, "تعذّر تحميل مكتبة إنشاء ملفات Word.");
-      const { Document, Packer } = docx;
+      const { Document, Packer } = requireDocxLibrary();
+      const template = legalTemplates.find(item => item.id === judgment.templateId);
+      if (!template) throw new Error("اختر نموذجًا قانونيًا صالحًا لهذا الحكم.");
       const title = judgment.title || "الحكم رقم " + index;
-      const lines = judgment.text.split(/\r?\n/);
-      const children = [
-        makeWordParagraph(title, { center: true, bold: true, size: 34 }),
-        makeWordParagraph("المصدر: " + judgment.source, { center: true, size: 22 }),
-        ...lines.map(line => makeWordParagraph(line))
-      ];
+      const children = template.blocks.flatMap(block => {
+        const filled = fillTemplate({ blocks: [block] }, judgment);
+        const lines = block.text.includes("{{originalText}}")
+          ? filled.split(/\r?\n/)
+          : [filled];
+        return lines.map(line => makeWordParagraph(line || " ", {
+          center: block.type === "title",
+          bold: block.type === "title" || block.type === "heading",
+          size: block.type === "title" ? 34 : block.type === "heading" ? 30 : 26
+        }));
+      });
       const documentFile = new Document({
         creator: "استخراج الأحكام القضائية",
         title,
@@ -588,7 +819,11 @@
       }
       try {
         requireDriveToken();
-        requireValue(window.docx, "تعذّر تحميل مكتبة إنشاء ملفات Word.");
+        requireDocxLibrary();
+        requireValue(
+          typeof createWordBlob === "function" && typeof makeWordParagraph === "function",
+          "دوال إنشاء مستند Word غير متاحة."
+        );
       } catch (error) {
         setStatus($("uploadStatus"), describeError(error), "error");
         return;
@@ -627,7 +862,12 @@
           downloadLink.download = name;
           downloadLink.textContent = "تنزيل نسخة DOCX";
           links.append(driveLink, downloadLink);
-          result.replaceChildren(document.createTextNode("تم رفع والتحقق من " + name + " بنجاح. "), links);
+          result.replaceChildren(
+            document.createTextNode(
+              "تم رفع والتحقق من " + name + " بنجاح. معرف Drive: " + uploaded.id + ". "
+            ),
+            links
+          );
           result.className = "file-result success";
           succeeded++;
         } catch (error) {

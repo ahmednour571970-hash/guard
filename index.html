@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>استخراج الأحكام ورفعها إلى Google Drive</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.umd.js"></script>
+  <style>
+    :root {
+      font-family: Tahoma, Arial, sans-serif;
+      color: #172b4d;
+      background: #f2f5f9;
+      font-synthesis: none;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 28px 16px; color: #fff; background: #12395e; }
+    header, main { text-align: right; }
+    header h1, header p { max-width: 960px; margin: 0 auto; }
+    header h1 { font-size: 1.45rem; }
+    header p { margin-top: 9px; line-height: 1.8; color: #dce9f5; }
+    main { max-width: 960px; margin: 22px auto; padding: 0 14px 32px; }
+    section { margin-bottom: 16px; padding: 20px; border: 1px solid #d7e0ea; border-radius: 12px; background: #fff; }
+    h2 { margin: 0 0 14px; font-size: 1.15rem; color: #12395e; }
+    label { display: block; margin: 12px 0 6px; font-weight: 700; }
+    input, select, textarea, button { font: inherit; }
+    input[type="text"], input[type="password"], select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #bbc8d6;
+      border-radius: 7px;
+      color: #172b4d;
+      background: #fff;
+    }
+    input[type="file"] { display: block; width: 100%; margin-top: 8px; }
+    textarea { min-height: 180px; line-height: 1.8; resize: vertical; }
+    button {
+      min-height: 42px;
+      margin: 10px 0 0;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 7px;
+      color: #fff;
+      background: #145b9a;
+      cursor: pointer;
+    }
+    button.secondary { color: #173b5e; background: #e5edf5; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .row > .grow { flex: 1 1 260px; }
+    .notice, .status, .file-result, .judgment {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      line-height: 1.8;
+      overflow-wrap: anywhere;
+    }
+    .notice { color: #604b11; background: #fff6d8; }
+    .status { white-space: pre-wrap; color: #173b5e; background: #edf4fb; }
+    .status.error, .file-result.error { color: #852e2e; background: #fff0f0; }
+    .status.success, .file-result.success { color: #185b37; background: #eaf7ef; }
+    .muted { color: #596b7d; font-size: .92rem; }
+    .file-result { background: #f2f6fa; }
+    .judgment { border: 1px solid #d7e0ea; background: #fbfcfe; }
+    .judgment h3 { margin: 0 0 8px; font-size: 1rem; }
+    .judgment textarea { min-height: 150px; }
+    .judgment-links a { display: inline-block; margin: 8px 12px 0 0; }
+    #judgments:empty, #fileResults:empty { display: none; }
+    @media (max-width: 600px) {
+      section { padding: 15px; }
+      header h1 { font-size: 1.2rem; }
+      .row button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>استخراج الأحكام القضائية ورفعها إلى Google Drive</h1>
+    <p>اربط حساب Google، أدخل مفتاح Gemini، ثم ارفع الصور أو PDF أو DOCX لاستخراج كل حكم في مستند Word مستقل.</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="credentialsHeading">
+      <h2 id="credentialsHeading">1. إعداد الاتصال</h2>
+      <div class="row">
+        <div class="grow">
+          <label for="clientId">Google OAuth Client ID</label>
+          <input id="clientId" type="text" autocomplete="off" placeholder="مثال: …apps.googleusercontent.com">
+        </div>
+        <div class="grow">
+          <label for="geminiKey">Gemini API Key</label>
+          <input id="geminiKey" type="password" autocomplete="off" placeholder="أدخل مفتاح Gemini">
+        </div>
+      </div>
+      <div class="row">
+        <button id="connectDrive" type="button">الاتصال بـ Google Drive</button>
+        <button id="loadModels" class="secondary" type="button">جلب نماذج Gemini</button>
+      </div>
+      <label for="modelSelect">نموذج Gemini (يدعم generateContent)</label>
+      <select id="modelSelect" disabled>
+        <option value="">اجلب النماذج أولًا</option>
+      </select>
+      <div id="connectionStatus" class="status" role="status" aria-live="polite">أدخل بيانات الاتصال لبدء الاستخدام.</div>
+      <p class="notice">
+        لا تضع المفاتيح داخل الملف أو المستودع. تُستخدم المفاتيح التي تدخلها في هذه الصفحة داخل المتصفح ولا تُحفظ محليًا؛ ومع ذلك، أي استخدام لمفتاح Gemini من صفحة عامة يمكن رؤيته في أدوات المتصفح. استخدم مفتاحًا مخصصًا وقيّد استخدامه من Google AI Studio.
+      </p>
+    </section>
+
+    <section aria-labelledby="filesHeading">
+      <h2 id="filesHeading">2. استخراج الأحكام</h2>
+      <label for="files">اختر صورًا أو ملفات PDF أو Word بصيغة DOCX</label>
+      <input id="files" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,image/jpeg,image/png,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <p class="muted">تُرسل الصور وملفات PDF إلى Gemini Vision، ويُستخرج نص DOCX في المتصفح ثم يُرسل إلى Gemini. يفضّل ألا يتجاوز حجم الملف 15 ميغابايت.</p>
+      <button id="extract" type="button" disabled>استخراج الأحكام من الملفات</button>
+      <div id="fileResults" aria-live="polite"></div>
+    </section>
+
+    <section aria-labelledby="uploadHeading">
+      <h2 id="uploadHeading">3. إنشاء ملفات Word ورفعها</h2>
+      <p class="muted">راجع النص المستخرج وعدّله عند الحاجة. سيُنشأ ملف DOCX مستقل لكل حكم ثم يُرفع إلى Drive، ويُتحقق من وجوده قبل عرض رابطه.</p>
+      <div id="judgments"></div>
+      <button id="createUpload" type="button" disabled>إنشاء مستند لكل حكم ورفعه إلى Drive</button>
+      <div id="uploadStatus" class="status" role="status" aria-live="polite">لم تُستخرج أحكام بعد.</div>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const $ = id => document.getElementById(id);
+    const state = {
+      accessToken: null,
+      tokenExpiresAt: 0,
+      judgments: [],
+      busy: false
+    };
+    const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const MAX_INLINE_FILE_SIZE = 15 * 1024 * 1024;
+
+    function setStatus(element, message, kind = "") {
+      element.textContent = message;
+      element.className = "status" + (kind ? " " + kind : "");
+    }
+
+    function describeError(error) {
+      return error && error.message ? error.message : String(error);
+    }
+
+    function requireValue(value, message) {
+      if (!value) throw new Error(message);
+      return value;
+    }
+
+    function apiError(data, fallback) {
+      return data && data.error && data.error.message
+        ? data.error.message
+        : fallback;
+    }
+
+    function getClientId() {
+      return $("clientId").value.trim();
+    }
+
+    function getGeminiKey() {
+      return $("geminiKey").value.trim();
+    }
+
+    function setBusy(busy) {
+      state.busy = busy;
+      $("extract").disabled = busy || !$("modelSelect").value;
+      $("loadModels").disabled = busy;
+      $("connectDrive").disabled = busy;
+      $("createUpload").disabled = busy || !state.judgments.some(item => item.text.trim());
+    }
+
+    $("clientId").addEventListener("input", () => {
+      if (!state.accessToken) return;
+      state.accessToken = null;
+      state.tokenExpiresAt = 0;
+      setStatus($("connectionStatus"), "تغيّر Client ID؛ أعد الاتصال بـ Google Drive.");
+    });
+
+    $("geminiKey").addEventListener("input", () => {
+      $("modelSelect").replaceChildren(new Option("اجلب النماذج أولًا", ""));
+      $("modelSelect").disabled = true;
+      $("extract").disabled = true;
+    });
+
+    $("connectDrive").addEventListener("click", () => {
+      try {
+        requireValue(getClientId(), "أدخل Google OAuth Client ID أولًا.");
+        requireValue(
+          window.google && window.google.accounts && window.google.accounts.oauth2,
+          "تعذّر تحميل Google Identity Services. تحقق من اتصال الإنترنت ثم أعد المحاولة."
+        );
+
+        const tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: getClientId(),
+          scope: "https://www.googleapis.com/auth/drive.file",
+          callback: response => {
+            if (response.error || !response.access_token) {
+              state.accessToken = null;
+              setStatus(
+                $("connectionStatus"),
+                "فشل الاتصال بـ Google Drive: " +
+                  (response.error_description || response.error || "لم يُصدر Google رمز وصول."),
+                "error"
+              );
+              return;
+            }
+            state.accessToken = response.access_token;
+            state.tokenExpiresAt = Date.now() + Number(response.expires_in || 3600) * 1000;
+            setStatus($("connectionStatus"), "تم الاتصال بـ Google Drive بنجاح.", "success");
+          },
+          error_callback: error => {
+            setStatus($("connectionStatus"), "خطأ تسجيل الدخول إلى Google: " + describeError(error), "error");
+          }
+        });
+        tokenClient.requestAccessToken({ prompt: "consent" });
+      } catch (error) {
+        setStatus($("connectionStatus"), "تعذّر بدء الاتصال: " + describeError(error), "error");
+      }
+    });
+
+    async function fetchModels() {
+      const key = requireValue(getGeminiKey(), "أدخل Gemini API Key أولًا.");
+      const models = [];
+      let pageToken = "";
+
+      do {
+        const params = new URLSearchParams({ key, pageSize: "1000" });
+        if (pageToken) params.set("pageToken", pageToken);
+        const response = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models?" + params.toString()
+        );
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(apiError(data, "فشل جلب النماذج (HTTP " + response.status + ")."));
+        }
+        models.push(...(data.models || []));
+        pageToken = data.nextPageToken || "";
+      } while (pageToken);
+
+      return models
+        .filter(model =>
+          Array.isArray(model.supportedGenerationMethods) &&
+          model.supportedGenerationMethods.includes("generateContent")
+        )
+        .sort((a, b) => (a.displayName || a.name).localeCompare(b.displayName || b.name));
+    }
+
+    $("loadModels").addEventListener("click", async () => {
+      $("loadModels").disabled = true;
+      setStatus($("connectionStatus"), "جارٍ جلب النماذج المتاحة...");
+      try {
+        const models = await fetchModels();
+        const select = $("modelSelect");
+        select.replaceChildren();
+        if (!models.length) {
+          select.add(new Option("لم يُعثر على نموذج يدعم generateContent", ""));
+          select.disabled = true;
+          throw new Error("لم تُرجع Google أي نموذج يدعم generateContent لهذا المفتاح.");
+        }
+        for (const model of models) {
+          const name = String(model.name || "").replace(/^models\//, "");
+          if (!name) continue;
+          select.add(new Option((model.displayName || name) + " — " + name, name));
+        }
+        select.disabled = false;
+        $("extract").disabled = state.busy || !select.value;
+        setStatus($("connectionStatus"), "تم جلب " + select.options.length + " نموذجًا متاحًا.", "success");
+      } catch (error) {
+        setStatus($("connectionStatus"), "تعذّر جلب النماذج: " + describeError(error), "error");
+      } finally {
+        $("loadModels").disabled = state.busy;
+      }
+    });
+
+    $("modelSelect").addEventListener("change", () => {
+      $("extract").disabled = state.busy || !$("modelSelect").value;
+    });
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("تعذّرت قراءة الملف."));
+        reader.onload = () => {
+          const result = String(reader.result || "");
+          const comma = result.indexOf(",");
+          if (comma < 0) {
+            reject(new Error("تعذّر تحويل الملف إلى بيانات قابلة للإرسال."));
+            return;
+          }
+          resolve(result.slice(comma + 1));
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function getGeminiParts(file) {
+      const type = file.type.toLowerCase();
+      const extension = file.name.toLowerCase().split(".").pop();
+      const imageTypes = {
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        png: "image/png",
+        webp: "image/webp"
+      };
+      const imageType = ["image/jpeg", "image/png", "image/webp"].includes(type)
+        ? type
+        : imageTypes[extension];
+      if (imageType) {
+        return [{ inline_data: { mime_type: imageType, data: await fileToBase64(file) } }];
+      }
+      if (type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+        return [{ inline_data: { mime_type: "application/pdf", data: await fileToBase64(file) } }];
+      }
+      if (
+        type === DOCX_MIME ||
+        file.name.toLowerCase().endsWith(".docx")
+      ) {
+        requireValue(window.mammoth, "تعذّر تحميل مكتبة قراءة ملفات DOCX.");
+        const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+        const text = String(result.value || "").trim();
+        if (!text) throw new Error("لم يُعثر على نص داخل ملف DOCX.");
+        return [{ text: "النص المستخرج من ملف Word:\n" + text }];
+      }
+      throw new Error("صيغة غير مدعومة. استخدم JPG أو PNG أو WEBP أو PDF أو DOCX.");
+    }
+
+    function extractJson(text) {
+      const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+      try {
+        return JSON.parse(cleaned);
+      } catch (firstError) {
+        const start = cleaned.indexOf("{");
+        const end = cleaned.lastIndexOf("}");
+        if (start >= 0 && end > start) {
+          try {
+            return JSON.parse(cleaned.slice(start, end + 1));
+          } catch {
+            throw new Error("أعاد Gemini استجابة لا تحتوي JSON صالحًا.");
+          }
+        }
+        throw new Error("أعاد Gemini استجابة لا تحتوي JSON صالحًا: " + describeError(firstError));
+      }
+    }
+
+    async function extractJudgments(file) {
+      if (file.size > MAX_INLINE_FILE_SIZE) {
+        throw new Error("حجم الملف يتجاوز 15 ميغابايت؛ قلّصه ثم أعد المحاولة.");
+      }
+
+      const key = requireValue(getGeminiKey(), "أدخل Gemini API Key.");
+      const model = requireValue($("modelSelect").value, "اختر نموذج Gemini.");
+      const parts = await getGeminiParts(file);
+      parts.push({
+        text:
+          "استخرج الأحكام القضائية الموجودة في الملف. أعد JSON فقط بالشكل " +
+          '{"judgments":[{"title":"عنوان موجز للحكم","text":"النص الكامل للحكم"}]}. ' +
+          "افصل كل حكم مستقل في عنصر، وحافظ على نص الحكم كما ورد دون اختلاق أو تلخيص. " +
+          "إذا لم يوجد حكم قضائي فأعد {\"judgments\":[]}."
+      });
+
+      const response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+          encodeURIComponent(model) +
+          ":generateContent?key=" +
+          encodeURIComponent(key),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  judgments: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        title: { type: "STRING" },
+                        text: { type: "STRING" }
+                      },
+                      required: ["title", "text"]
+                    }
+                  }
+                },
+                required: ["judgments"]
+              }
+            }
+          })
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(apiError(data, "فشل استخراج النص (HTTP " + response.status + ")."));
+      }
+      const answer = (data.candidates || [])
+        .flatMap(candidate => (candidate.content && candidate.content.parts) || [])
+        .map(part => part.text || "")
+        .join("\n")
+        .trim();
+      if (!answer) {
+        const reason = data.promptFeedback && data.promptFeedback.blockReason;
+        throw new Error(reason ? "رفض Gemini معالجة الملف: " + reason : "لم يُرجع Gemini نصًا.");
+      }
+
+      const parsed = extractJson(answer);
+      if (!parsed || !Array.isArray(parsed.judgments)) {
+        throw new Error("استجابة Gemini لا تحتوي قائمة أحكام صالحة.");
+      }
+      return parsed.judgments
+        .map(item => ({
+          title: String(item.title || "").trim(),
+          text: String(item.text || "").trim(),
+          source: file.name
+        }))
+        .filter(item => item.text);
+    }
+
+    function renderJudgments() {
+      const container = $("judgments");
+      container.replaceChildren();
+      state.judgments.forEach((judgment, index) => {
+        const card = document.createElement("article");
+        card.className = "judgment";
+        const heading = document.createElement("h3");
+        heading.textContent = judgment.title || "الحكم " + (index + 1);
+        const source = document.createElement("p");
+        source.className = "muted";
+        source.textContent = "المصدر: " + judgment.source;
+        const editor = document.createElement("textarea");
+        editor.setAttribute("aria-label", "نص الحكم " + (index + 1));
+        editor.value = judgment.text;
+        editor.addEventListener("input", () => {
+          state.judgments[index].text = editor.value;
+          $("createUpload").disabled = state.busy || !state.judgments.some(item => item.text.trim());
+        });
+        card.append(heading, source, editor);
+        container.appendChild(card);
+      });
+      $("createUpload").disabled = state.busy || !state.judgments.some(item => item.text.trim());
+    }
+
+    $("extract").addEventListener("click", async () => {
+      const files = Array.from($("files").files || []);
+      if (!files.length) {
+        setStatus($("uploadStatus"), "اختر ملفًا واحدًا على الأقل.", "error");
+        return;
+      }
+
+      setBusy(true);
+      $("fileResults").replaceChildren();
+      state.judgments = [];
+      renderJudgments();
+      setStatus($("uploadStatus"), "جارٍ استخراج الأحكام...");
+      try {
+        for (const file of files) {
+          const result = document.createElement("div");
+          result.className = "file-result";
+          result.textContent = "جارٍ معالجة " + file.name + "...";
+          $("fileResults").appendChild(result);
+          try {
+            const judgments = await extractJudgments(file);
+            state.judgments.push(...judgments);
+            result.className = "file-result success";
+            result.textContent = judgments.length
+              ? "تم استخراج " + judgments.length + " حكم من " + file.name + "."
+              : "اكتملت المعالجة، ولم يُعثر على أحكام في " + file.name + ".";
+          } catch (error) {
+            result.className = "file-result error";
+            result.textContent = "فشل " + file.name + ": " + describeError(error);
+          }
+        }
+        renderJudgments();
+        const count = state.judgments.length;
+        setStatus(
+          $("uploadStatus"),
+          count
+            ? "اكتمل الاستخراج. عدد الأحكام: " + count + ". راجع النص قبل الرفع."
+            : "انتهت المعالجة دون استخراج أحكام. راجع أخطاء الملفات أعلاه.",
+          count ? "success" : "error"
+        );
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    function makeWordParagraph(text, options = {}) {
+      const { Paragraph, TextRun, AlignmentType } = docx;
+      return new Paragraph({
+        bidirectional: true,
+        alignment: options.center ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
+        spacing: { after: 180, line: 360 },
+        children: [new TextRun({
+          text,
+          bold: Boolean(options.bold),
+          size: options.size || 28,
+          font: "Arial"
+        })]
+      });
+    }
+
+    async function createWordBlob(judgment, index) {
+      requireValue(window.docx, "تعذّر تحميل مكتبة إنشاء ملفات Word.");
+      const { Document, Packer } = docx;
+      const title = judgment.title || "الحكم رقم " + index;
+      const lines = judgment.text.split(/\r?\n/);
+      const children = [
+        makeWordParagraph(title, { center: true, bold: true, size: 34 }),
+        makeWordParagraph("المصدر: " + judgment.source, { center: true, size: 22 }),
+        ...lines.map(line => makeWordParagraph(line))
+      ];
+      const documentFile = new Document({
+        creator: "استخراج الأحكام القضائية",
+        title,
+        sections: [{ children }]
+      });
+      return Packer.toBlob(documentFile);
+    }
+
+    function safeFileName(value) {
+      const cleaned = value
+        .replace(/[\\/:*?"<>|]/g, "_")
+        .replace(/\s+/g, "_")
+        .slice(0, 80);
+      return cleaned || "الحكم";
+    }
+
+    function requireDriveToken() {
+      if (!state.accessToken || Date.now() >= state.tokenExpiresAt - 30000) {
+        throw new Error("انتهت جلسة Google أو لم تتصل بعد. أعد الاتصال بـ Google Drive.");
+      }
+      return state.accessToken;
+    }
+
+    async function uploadWord(blob, name) {
+      const token = requireDriveToken();
+      const metadata = { name, mimeType: DOCX_MIME };
+      const body = new FormData();
+      body.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+      body.append("file", blob, name);
+      const response = await fetch(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink",
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token },
+          body
+        }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.id) {
+        throw new Error(apiError(data, "فشل رفع " + name + " (HTTP " + response.status + ")."));
+      }
+
+      const verifyResponse = await fetch(
+        "https://www.googleapis.com/drive/v3/files/" +
+          encodeURIComponent(data.id) +
+          "?fields=id,name,mimeType,webViewLink",
+        { headers: { Authorization: "Bearer " + token } }
+      );
+      const verified = await verifyResponse.json();
+      if (!verifyResponse.ok || verified.id !== data.id || verified.name !== name || verified.mimeType !== DOCX_MIME) {
+        throw new Error(
+          apiError(verified, "رُفع " + name + " لكن تعذّر التحقق من وجوده في Google Drive.")
+        );
+      }
+      return {
+        id: verified.id,
+        link: verified.webViewLink || "https://drive.google.com/file/d/" + encodeURIComponent(verified.id) + "/view"
+      };
+    }
+
+    $("createUpload").addEventListener("click", async () => {
+      const judgments = state.judgments.filter(item => item.text.trim());
+      if (!judgments.length) {
+        setStatus($("uploadStatus"), "لا توجد أحكام بنص صالح لإنشاء المستندات.", "error");
+        return;
+      }
+      try {
+        requireDriveToken();
+        requireValue(window.docx, "تعذّر تحميل مكتبة إنشاء ملفات Word.");
+      } catch (error) {
+        setStatus($("uploadStatus"), describeError(error), "error");
+        return;
+      }
+
+      setBusy(true);
+      $("uploadStatus").replaceChildren();
+      const summary = document.createElement("div");
+      summary.className = "status";
+      summary.textContent = "جارٍ إنشاء المستندات ورفعها والتحقق منها...";
+      $("uploadStatus").appendChild(summary);
+      let succeeded = 0;
+      let failed = 0;
+
+      for (let index = 0; index < judgments.length; index++) {
+        const judgment = judgments[index];
+        const result = document.createElement("div");
+        result.className = "file-result";
+        result.textContent = "جارٍ إنشاء ورفع الحكم " + (index + 1) + "...";
+        $("uploadStatus").appendChild(result);
+        try {
+          const blob = await createWordBlob(judgment, index + 1);
+          const name = String(index + 1).padStart(3, "0") + "_" +
+            safeFileName(judgment.title || "الحكم") + ".docx";
+          const uploaded = await uploadWord(blob, name);
+          const downloadUrl = URL.createObjectURL(blob);
+          const links = document.createElement("span");
+          links.className = "judgment-links";
+          const driveLink = document.createElement("a");
+          driveLink.href = uploaded.link;
+          driveLink.target = "_blank";
+          driveLink.rel = "noopener noreferrer";
+          driveLink.textContent = "فتح في Google Drive";
+          const downloadLink = document.createElement("a");
+          downloadLink.href = downloadUrl;
+          downloadLink.download = name;
+          downloadLink.textContent = "تنزيل نسخة DOCX";
+          links.append(driveLink, downloadLink);
+          result.replaceChildren(document.createTextNode("تم رفع والتحقق من " + name + " بنجاح. "), links);
+          result.className = "file-result success";
+          succeeded++;
+        } catch (error) {
+          result.className = "file-result error";
+          result.textContent = "فشل الحكم " + (index + 1) + ": " + describeError(error);
+          failed++;
+        }
+      }
+
+      summary.textContent = "انتهت العملية — تم الرفع والتحقق: " + succeeded + "، فشل: " + failed + ".";
+      summary.className = "status" + (failed ? " error" : " success");
+      setBusy(false);
+    });
+  </script>
+</body>
+</html>

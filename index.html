@@ -185,9 +185,12 @@
       <div id="templateStatus" class="status" role="status" aria-live="polite">جارٍ التحقق من سجل القوالب...</div>
       <label for="templateFile">استيراد قالب DOCX أصلي (يظل غير معتمد بعد الاستيراد)</label>
       <input id="templateFile" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-      <label for="templateProvenance">مصدر القالب وتوثيقه (الجهة/المرجع/الإصدار أو التاريخ)</label>
-      <input id="templateProvenance" type="text" placeholder="أدخل مصدرًا يمكن التحقق منه قبل الاعتماد">
+      <label for="templateProvenance">مصدر القالب الرسمي</label>
+      <input id="templateProvenance" type="text" placeholder="الجهة أو الرابط أو المرجع الرسمي">
+      <label for="templateVersion">رقم الإصدار أو التاريخ كما في الأصل</label>
+      <input id="templateVersion" type="text" placeholder="مثال: الإصدار 2 — 2026-01">
       <button id="importTemplate" type="button">استيراد القالب دون اعتماده</button>
+      <p class="notice">الاستيراد لا يعني الاعتماد. نزّل الملف الأصلي من بطاقة القالب لمراجعته، ثم استخدم زر الاعتماد المنفصل وأكّد أنك راجعت الأصل ومصدره.</p>
       <div id="templateRegistry"></div>
     </section>
 
@@ -299,7 +302,9 @@
         template.source.trim() &&
         approval &&
         approval.explicitUserConfirmation === true &&
+        approval.reviewedOriginal === true &&
         approval.source === template.source &&
+        approval.version === template.version &&
         approval.fileFingerprint === template.sourceFingerprint &&
         approval.approvedAt
       );
@@ -427,17 +432,39 @@
         const item = document.createElement("div");
         item.className = "file-result";
         const note = document.createElement("p");
-        note.textContent = template.name + " — " +
-          (templateIsApproved(template) ? "معتمد صراحة لهذه الجلسة" : "مستورد كمرشح فقط وغير معتمد") +
-          "؛ بصمة الملف: " + template.sourceFingerprint +
-          " — المصدر المقدم: " + (template.source || "غير موثق");
+        note.textContent = "اسم القالب: " + template.name +
+          " — المصدر: " + (template.source || "غير موثق") +
+          " — الإصدار: " + (template.version || "غير موثق") +
+          " — الحقول الموجودة: " +
+          (template.placeholders.map(key => fieldDefs.find(field => field.key === key)?.label || key).join("، ") || "لا توجد") +
+          " — بصمة SHA-256: " + template.sourceFingerprint +
+          " — الحالة: " + (templateIsApproved(template) ? "معتمد صراحة لهذه الجلسة" : "مستورد كمرشح فقط وغير معتمد");
         item.appendChild(note);
+        const download = document.createElement("a");
+        download.href = template.reviewUrl;
+        download.download = template.fileName;
+        download.textContent = "تنزيل ملف DOCX الأصلي لمراجعته";
+        item.appendChild(download);
         if (!templateIsApproved(template)) {
+          const reviewLabel = document.createElement("label");
+          reviewLabel.className = "check-row";
+          const reviewed = document.createElement("input");
+          reviewed.type = "checkbox";
+          reviewed.checked = false;
+          reviewLabel.append(
+            reviewed,
+            document.createTextNode("راجعت ملف DOCX الأصلي ومصدره وإصداره وتأكدت من صحته وصلاحية استخدامه")
+          );
+          item.appendChild(reviewLabel);
           const approve = document.createElement("button");
           approve.type = "button";
-          approve.textContent = "اعتماد القالب صراحة بعد التحقق";
+          approve.textContent = "اعتماد القالب القانوني";
+          approve.disabled = true;
+          reviewed.addEventListener("change", () => {
+            approve.disabled = !reviewed.checked;
+          });
           approve.addEventListener("click", () => {
-            approveImportedTemplate(template.id).catch(error =>
+            approveImportedTemplate(template.id, reviewed.checked).catch(error =>
               setStatus($("templateStatus"), "تعذّر اعتماد القالب: " + describeError(error), "error")
             );
           });
@@ -474,8 +501,11 @@
       state.importedTemplates.push({
         id: "imported-" + crypto.randomUUID(),
         name: file.name.replace(/\.docx$/i, ""),
+        fileName: file.name,
         source: $("templateProvenance").value.trim(),
+        version: $("templateVersion").value.trim(),
         sourceFingerprint: fingerprint,
+        reviewUrl: URL.createObjectURL(new Blob([data], { type: DOCX_MIME })),
         blocks: placeholders.map(key => ({ type: "body", text: key + ": {{" + key + "}}" })),
         placeholders,
         importedData: data,
@@ -502,32 +532,42 @@
       }
     });
 
-    async function approveImportedTemplate(id) {
+    async function approveImportedTemplate(id, userReviewedOriginal) {
       const template = state.importedTemplates.find(item => item.id === id);
       if (!template) throw new Error("القالب المستورد غير موجود.");
       const source = String(template.source || "").trim();
+      const version = String(template.version || "").trim();
       if (!source) {
         $("templateProvenance").focus();
-        throw new Error("أدخل مصدرًا رسميًا ورقم إصدار/تاريخ موثقًا قبل الاعتماد.");
+        throw new Error("أدخل مصدر القالب الرسمي قبل الاعتماد.");
+      }
+      if (!version) {
+        $("templateVersion").focus();
+        throw new Error("أدخل رقم إصدار القالب أو تاريخ الملف قبل الاعتماد.");
+      }
+      if (userReviewedOriginal !== true) {
+        throw new Error("يجب الإقرار بمراجعة ملف DOCX الأصلي قبل الاعتماد.");
       }
       const currentFingerprint = "sha256:" + await sha256Hex(template.importedData);
       if (currentFingerprint !== template.sourceFingerprint) {
         throw new Error("تغيرت بصمة القالب منذ الاستيراد؛ أعد استيراد الملف.");
       }
       if (!window.confirm(
-        "تحقق من أن مصدر القالب رسمي وموثق، وأن الإصدار صحيح وأن لديك صلاحية استخدام الملف. " +
-        "التأكيد يسجل موافقتك الصريحة لهذا القالب في الجلسة. هل توافق على اعتماده؟"
+        "أؤكد أنني راجعت ملف DOCX الأصلي وتحققت من المصدر الرسمي (" + source +
+        ") والإصدار (" + version + ") وبصمة SHA-256، وأن لدي صلاحية استخدامه. هل أعتمد هذا القالب؟"
       )) return false;
       template.approval_status = "approved";
       template.approvalRecord = {
         explicitUserConfirmation: true,
+        reviewedOriginal: true,
         source,
+        version,
         fileFingerprint: currentFingerprint,
         approvedAt: new Date().toISOString()
       };
       renderTemplateRegistry();
       setBusy(state.busy);
-      setStatus($("templateStatus"), "اعتمدت القالب صراحة بعد تأكيد المصدر والبصمة؛ الاعتماد لهذه الجلسة فقط.", "success");
+      setStatus($("templateStatus"), "اعتمدت القالب صراحة بعد مراجعة الأصل وتأكيد المصدر والإصدار والبصمة؛ الاعتماد لهذه الجلسة فقط.", "success");
       return true;
     }
 

@@ -169,7 +169,7 @@ a {
 
 <header>
 <h1>منظومة Guard Legal</h1>
-<p><b>الإصدار 4</b></p>
+<p><b>الإصدار 5</b></p>
 <p>استخراج الأحكام وتعبئة القوالب ورفع Word إلى Google Drive</p>
 </header>
 
@@ -321,8 +321,36 @@ const fields = [
  "المبلغ_حروف",
  "العائد_الاتفاقي",
  "عائد_التأخير",
- "تاريخ_الاستحقاق"
+ "تاريخ_الاستحقاق",
+ "النوع",
+ "اللقب",
+ "عليه",
+ "لمطالبته",
+ "يعمل",
+ "المدعى_عليه_صفة",
+ "الدائرة",
+ "تاريخ_بدء_العائد",
+ "قسم_الشرطة",
+ "جهة_العمل",
+ "عنوان_جهة_العمل",
+ "الوظيفة"
 ];
+
+/* كلمات تتغير حسب نوع المدعى عليه: [مذكر، مؤنث] */
+const genderWords = {
+ "اللقب":["السيد","السيدة"],
+ "عليه":["عليه","عليها"],
+ "لمطالبته":["لمطالبته","لمطالبتها"],
+ "يعمل":["يعمل","تعمل"]
+};
+
+function applyGender(data) {
+ const index = ["ذكر","أنثى"].indexOf(data["النوع"]);
+
+ for (const [field,forms] of Object.entries(genderWords)) {
+  data[field] = index < 0 ? "" : forms[index];
+ }
+}
 
 const requiredFields = [
  "رقم_الدعوى",
@@ -879,7 +907,10 @@ function renderMapping() {
   let saved = null;
   try { saved = JSON.parse(recall("tag." + tag.name)); } catch {}
 
-  const mapping = saved || defaultMapping(tag);
+  const fallback = defaultMapping(tag);
+  const mapping = saved && !(saved.type === "manual" && !saved.value && fallback.type === "field")
+   ? saved
+   : fallback;
   tagMap[tag.name] = mapping;
 
   const label = document.createElement("label");
@@ -953,6 +984,7 @@ $("checkTemplates").onclick = async () => {
 
   templates = loaded;
   renderMapping();
+  if (judgments.length) renderJudgments();
   log("تم فحص القوالب الثلاثة.");
 
  } catch(error) {
@@ -1057,7 +1089,13 @@ async function readJudgment(first,second) {
 
 استخرج الحقول التالية:
 
-${fields.join("\n")}
+${fields.filter(field => !genderWords[field]).join("\n")}
+
+"النوع": اكتب "ذكر" أو "أنثى" بحسب صيغة الحكم (المدعى عليه / المدعى عليها)، واتركه فارغًا إن لم يتضح.
+"المدعى_عليه_صفة": صفة المدعى عليه إن ذكرها الحكم.
+"الدائرة": الدائرة التي أصدرت الحكم.
+"تاريخ_بدء_العائد": التاريخ الذي يقضي الحكم بسريان العائد منه.
+"قسم_الشرطة": القسم أو المركز كما يظهر في العنوان.
 
 القواعد الإلزامية:
 1. لا تختلق بيانات غير موجودة، واترك الحقل فارغًا إذا لم يظهر بوضوح.
@@ -1089,6 +1127,7 @@ ${fields.join("\n")}
  );
 
  data._ملاحظة_ = String(parsed._ملاحظة_ ?? "");
+ applyGender(data);
 
  return data;
 }
@@ -1198,7 +1237,11 @@ function renderJudgments() {
 
    label.textContent = field;
 
-   const input = document.createElement("input");
+   const input = document.createElement(field === "النوع" ? "select" : "input");
+
+   if (field === "النوع") {
+    for (const value of ["","ذكر","أنثى"]) input.add(new Option(value || "— اختر —",value));
+   }
 
    input.value = judgment.data[field] || "";
 
@@ -1241,6 +1284,22 @@ function renderJudgments() {
    missingText.className =
     missing.length ? "error" : "success";
 
+   const perTemplate = templates.map((template,i) => {
+    const empty = template.tags.filter(tag => {
+     const mapping = tagMap[tag.name];
+     return mapping?.type === "field" && !String(judgment.data[mapping.value] || "").trim();
+    }).map(tag => tag.name);
+
+    return empty.length ? templateNames[i] + " ينقصه: " + empty.join("، ") : "";
+   }).filter(Boolean);
+
+   if (perTemplate.length) {
+    missingText.textContent += "\n" + perTemplate.join("\n");
+    missingText.className = "error";
+   }
+
+   missingText.style.whiteSpace = "pre-line";
+
    confirmation.disabled =
     missing.length > 0;
 
@@ -1258,6 +1317,11 @@ function renderJudgments() {
     judgment.confirmed = false;
 
     confirmation.checked = false;
+
+    if (field === "النوع") {
+     applyGender(judgment.data);
+     for (const word in genderWords) inputs[word].value = judgment.data[word];
+    }
 
     updateCompletion();
    };

@@ -254,7 +254,7 @@ button, .green, .share button { color:#120e02; }
 <textarea id="about" placeholder="اكتب هنا عن موقعك أو أي معلومة"></textarea>
 </div>
 <h1>منظومة Guard Legal</h1>
-<p><b>الإصدار 14</b></p>
+<p><b>الإصدار 15</b></p>
 <p>استخراج الأحكام وتعبئة القوالب ورفع Word إلى Google Drive</p>
 </header>
 
@@ -792,18 +792,19 @@ async function listDriveTemplates() {
 
  files.sort((a,b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
 
- const keywords = ["اعلان","صيغه","جهه العمل"];
+ const keywords = [["اعلان"],["صيغه","قسم"],["جهه العمل","جهه عمل"]];
+ /* المستندات التي ولّدها البرنامج ليست قوالب */
+ const generated = name => templateNames.some(title => name.startsWith(title + " - "));
+ const candidates = files.filter(file => !generated(file.name));
 
  for (let i=0;i<3;i++) {
   const select = $("drive"+i);
-  const current = select.selectedOptions[0];
-  const wanted = select.value || recall("template"+i);
-  const keep = select.value ? new Option(current.text,current.value) : null;
-  if (keep) keep.dataset.mime = current.dataset.mime;
+  const pinned = await mediaStore("readonly",store => store.get("tpl-"+i)).catch(() => null);
+  const wanted = select.value || (pinned ? "" : recall("template"+i));
 
   select.replaceChildren(new Option("— من Drive —",""));
 
-  for (const file of files) {
+  for (const file of candidates) {
    const option = new Option(
     file.name + (file.mimeType === GDOC_MIME ? " (مستند Google)" : ""),
     file.id
@@ -812,21 +813,41 @@ async function listDriveTemplates() {
    select.add(option);
   }
 
-  if (keep && !files.some(file => file.id === wanted)) select.add(keep);
+  if (candidates.some(file => file.id === wanted)) {
+   select.value = wanted;
+   continue;
+  }
 
-  const guess = files.find(file =>
-   arabicKey(file.name,true).includes(keywords[i])
-  );
+  select.value = "";
+  if (pinned || $("template"+i).files.length) continue;
 
-  select.value = files.some(f => f.id === wanted) || keep
-   ? wanted
-   : (guess?.id || "");
+  const likely = candidates.filter(file =>
+   keywords[i].some(word => arabicKey(file.name,true).includes(word))
+  ).slice(0,8);
+
+  for (const file of likely) {
+   try {
+    const base = FILES_URL + "/" + encodeURIComponent(file.id);
+    const response = await driveFetch(file.mimeType === GDOC_MIME
+     ? base + "/export?mimeType=" + encodeURIComponent(DOCX_MIME)
+     : base + "?alt=media&supportsAllDrives=true");
+    if (extractTemplateTags(await response.arrayBuffer()).some(tag => !tag.quoted)) {
+     select.value = file.id;
+     break;
+    }
+   } catch(error) {
+    log("تعذر فحص " + file.name + ": " + errorText(error));
+   }
+  }
+
+  if (!select.value) {
+   log("لم أجد في Drive قالبًا فيه وسوم لـ«" + templateNames[i] + "».");
+  }
  }
 
  log("ملفات Word/Docs المتاحة في Drive: " + files.length);
 
  if (!templates.length && !busy && [0,1,2].every(i => $("drive"+i).value)) {
-  [0,1,2].forEach(i => remember("template"+i,$("drive"+i).value));
   $("checkTemplates").click();
  }
 }
@@ -1225,6 +1246,7 @@ $("checkTemplates").onclick = async () => {
    }
 
    loaded.push(template);
+   await mediaStore("readwrite",store => store.put({name:template.name,buffer:template.buffer},"tpl-"+index));
 
    const paragraph = document.createElement("p");
    paragraph.className = "success";
@@ -1233,9 +1255,6 @@ $("checkTemplates").onclick = async () => {
   }
 
   templates = loaded;
-  for (let i=0;i<3;i++) {
-   await mediaStore("readwrite",store => store.put({name:loaded[i].name,buffer:loaded[i].buffer},"tpl-"+i));
-  }
   $("pinned").textContent = "✓ القوالب الثلاثة مثبتة في البرنامج.";
   renderMapping();
   if (judgments.length) renderJudgments();
@@ -3182,7 +3201,7 @@ async function runVoice(spoken) {
 
  const elements = voiceElements();
  const inventory = elements.map((item,i) =>
-  i + " | " + item.kind + " | " + item.name + (item.judgment ? " | الحكم " + item.judgment : "")
+  i + " | " + item.kind + " | " + item.name +
  ).join("\n");
 
  const reply = parseReply(await askGemini(model,key,JSON.stringify({

@@ -238,7 +238,7 @@ summary { cursor:pointer; color:#f1d77a; padding:8px 0; }
 <textarea id="about" placeholder="اكتب هنا عن موقعك أو أي معلومة"></textarea>
 </div>
 <h1>منظومة Guard Legal</h1>
-<p><b>الإصدار 12</b></p>
+<p><b>الإصدار 13</b></p>
 <p>استخراج الأحكام وتعبئة القوالب ورفع Word إلى Google Drive</p>
 </header>
 
@@ -350,6 +350,14 @@ accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
 توليد المستندات ورفعها إلى Drive
 </button>
 
+<div id="mailBox" class="warning">
+<label>إرسال ملفات Word نفسها (مرفقات لا روابط) من Gmail</label>
+<div class="row">
+<input id="mailTo" type="email" multiple placeholder="بريد جهة العمل">
+<button id="sendAll" type="button">📎 إرسال كل المستندات</button>
+</div>
+<p id="mailStatus"></p>
+</div>
 <div id="shareAll"></div>
 <div id="results"></div>
 </section>
@@ -2073,6 +2081,7 @@ $("generate").onclick = async () => {
  setBusy(true);
 
  $("results").replaceChildren();
+ docs = [];
  $("shareAll").replaceChildren();
  const shared = [];
 
@@ -2123,6 +2132,13 @@ $("generate").onclick = async () => {
       localUrl,
       name
      );
+
+     docs.push({name,blob});
+     const mail = document.createElement("button");
+     mail.type = "button";
+     mail.textContent = "📎 إرسال هذا الملف بالبريد";
+     mail.onclick = () => sendMail([{name,blob}],mail);
+     card.appendChild(mail);
 
      $("results").appendChild(card);
 
@@ -2774,13 +2790,112 @@ function shareRow(text,url) {
   "واتساب":"https://wa.me/?text=" + full,
   "تليجرام":"https://t.me/share/url?url=" + encodeURIComponent(url || location.href) +
    "&text=" + encodeURIComponent(text),
-  "البريد":"mailto:?subject=" + encodeURIComponent("Guard Legal") + "&body=" + full
+  "البريد (رابط)":"mailto:?subject=" + encodeURIComponent("Guard Legal") + "&body=" + full
  };
 
  for (const [label,href] of Object.entries(targets)) addLink(row,label,href);
 
  return row;
 }
+
+/* إرسال ملفات Word كمرفقات عبر Gmail. صلاحية الإرسال تُطلب عند أول إرسال فقط */
+
+let docs = [];
+let mailToken = "";
+let mailExpiry = 0;
+const MAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+
+$("mailTo").value = recall("mailTo");
+$("mailTo").onchange = () => remember("mailTo",$("mailTo").value.trim());
+
+const utf8Base64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const header = text => "=?UTF-8?B?" + utf8Base64(text) + "?=";
+
+async function buildMail(to,files) {
+ const boundary = "guardmail" + Date.now();
+ const lines = [
+  "To: " + to,
+  "Subject: " + header(files.length === 1 ? files[0].name.replace(/\.docx$/,"") : "مستندات قانونية"),
+  "MIME-Version: 1.0",
+  'Content-Type: multipart/mixed; boundary="' + boundary + '"',
+  "",
+  "--" + boundary,
+  "Content-Type: text/plain; charset=UTF-8",
+  "Content-Transfer-Encoding: base64",
+  "",
+  utf8Base64("مرفق ملفات Word."),
+ ];
+
+ for (const {name,blob} of files) {
+  const star = encodeURIComponent(name).replace(/['()*]/g,c => "%" + c.charCodeAt(0).toString(16));
+  lines.push(
+   "--" + boundary,
+   "Content-Type: " + DOCX_MIME + '; name="' + header(name) + '"',
+   "Content-Disposition: attachment; filename*=UTF-8''" + star,
+   "Content-Transfer-Encoding: base64",
+   "",
+   (await base64(blob)).replace(/.{76}/g,"$&\r\n")
+  );
+ }
+
+ lines.push("--" + boundary + "--","");
+ return lines.join("\r\n");
+}
+
+async function postMail(to,files,button) {
+ button.disabled = true;
+ $("mailStatus").textContent = "جارٍ الإرسال...";
+
+ try {
+  const response = await fetch(
+   "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media",
+   {method:"POST",headers:{Authorization:"Bearer " + mailToken,"Content-Type":"message/rfc822"},body:await buildMail(to,files)}
+  );
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok || !result.id) {
+   if (response.status === 401) mailToken = "";
+   throw new Error(result.error?.message || "HTTP " + response.status);
+  }
+
+  $("mailStatus").textContent = "✓ أُرسل " + files.length + " ملف Word إلى " + to;
+ } catch(error) {
+  $("mailStatus").textContent = "لم يُرسل: " + errorText(error);
+ } finally {
+  log($("mailStatus").textContent);
+  button.disabled = false;
+ }
+}
+
+function sendMail(files,button) {
+ const to = $("mailTo").value.trim();
+ const say = text => { $("mailStatus").textContent = text; $("mailBox").scrollIntoView({block:"center"}); };
+
+ if (!files.length) return say("ولّد المستندات أولًا.");
+ if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+(\s*,\s*[^\s@,]+@[^\s@,]+\.[^\s@,]+)*$/.test(to)) return say("اكتب بريدًا صحيحًا للمستلم.");
+ if (!$("clientId").value.trim() || !window.google?.accounts?.oauth2) return say("أدخل Client ID في القسم 1 أولًا.");
+ if (!confirm("إرسال " + files.length + " ملف إلى " + to + "؟\n" + files.map(f => f.name).join("\n"))) return;
+
+ $("mailBox").scrollIntoView({block:"center"});
+
+ if (mailToken && Date.now() < mailExpiry) return postMail(to,files,button);
+
+ google.accounts.oauth2.initTokenClient({
+  client_id:$("clientId").value.trim(),
+  scope:MAIL_SCOPE,
+  callback:response => {
+   if (!response.access_token || !google.accounts.oauth2.hasGrantedAllScopes(response,MAIL_SCOPE)) {
+    return say("لم تُمنح صلاحية إرسال البريد.");
+   }
+   mailToken = response.access_token;
+   mailExpiry = Date.now() + (Number(response.expires_in || 3600)-90)*1000;
+   postMail(to,files,button);
+  },
+  error_callback:error => say("خطأ Google: " + (error?.type || "غير معروف"))
+ }).requestAccessToken();
+}
+
+$("sendAll").onclick = () => sendMail(docs,$("sendAll"));
 
 /* التاريخان الميلادي والهجري */
 

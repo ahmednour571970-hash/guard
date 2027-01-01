@@ -219,7 +219,12 @@ audio { width:100%; }
 #quranStage pre, #medStage pre { white-space:pre-wrap; }
 .item { display:flex; gap:8px; align-items:center; }
 .item input { width:auto; }
-#deenStage iframe, #adhanStage iframe, #adhanStage video { width:100%; aspect-ratio:16/9; min-height:0; height:auto; border:2px solid #d4af37; border-radius:8px; }
+#deenStage iframe, .adhanScreen { text-align:center; border:2px solid #d4af37; border-radius:12px; padding:12px; animation:adhanGlow 3s ease-in-out infinite alternate; }
+.adhanScreen svg { width:100%; max-height:180px; }
+.adhanScreen h2 { color:#f3d774; }
+.adhanScreen audio, .adhanScreen video { width:100%; }
+@keyframes adhanGlow { from { box-shadow:0 0 4px #d4af37; } to { box-shadow:0 0 28px #d4af37; } }
+#adhanStage iframe, #adhanStage video { width:100%; aspect-ratio:16/9; min-height:0; height:auto; border:2px solid #d4af37; border-radius:8px; }
 summary { cursor:pointer; color:#f1d77a; padding:8px 0; }
 .md { white-space:normal; }
 .md h4 { color:#e8c65a; margin:14px 0 6px; }
@@ -263,7 +268,7 @@ button, .green, .share button { color:#120e02; }
 <textarea id="about" placeholder="اكتب هنا عن موقعك أو أي معلومة"></textarea>
 </div>
 <h1>منظومة Guard Legal</h1>
-<p><b>الإصدار 21</b></p>
+<p><b>الإصدار 22</b></p>
 <p>استخراج الأحكام وتعبئة القوالب ورفع Word إلى Google Drive</p>
 </header>
 
@@ -448,7 +453,7 @@ accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
 <textarea id="assistantInput" placeholder="النص أو السؤال"></textarea>
 <textarea id="assistantCompare" placeholder="النص المقابل للمقارنة" hidden></textarea>
 <div class="row">
-<input id="assistantFile" type="file" multiple accept="image/*,.pdf,.docx,.txt,.csv,.html,audio/*,video/*">
+<input id="assistantFile" type="file" multiple>
 <button id="runAssistant" type="button">تنفيذ المهمة</button>
 </div>
 <label><input id="doubleCheck" type="checkbox" checked style="width:auto"> مراجعة ثانية للمواد والأحكام (أدق، وتستهلك طلبًا إضافيًا)</label>
@@ -463,7 +468,7 @@ accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
 <h2>المترجم</h2>
 <textarea id="trInput" placeholder="الصق النص هنا، أو اختر ملفًا"></textarea>
 <div class="row">
-<input id="trFile" type="file" multiple accept="image/*,.pdf,.docx,.txt,.csv,.html,audio/*,video/*">
+<input id="trFile" type="file" multiple>
 <input id="targetLang" value="العربية" placeholder="اللغة المترجم إليها">
 </div>
 <div class="row">
@@ -1342,12 +1347,47 @@ $("checkTemplates").onclick = async () => {
 
 /* اختيار صور الأحكام */
 
-$("images").onchange = () => {
- const count = $("images").files.length;
+/* مرجع الصورة في أندرويد قد يبطل بعد الاختيار، فتُنسخ محتوياتها فورًا */
+async function freezeImage(file) {
+ let bytes = null;
+ for (let attempt=0;attempt<3 && !bytes;attempt++) {
+  try { bytes = await file.arrayBuffer(); }
+  catch { await new Promise(resolve => setTimeout(resolve,700)); }
+ }
+ if (!bytes?.byteLength) throw new Error("تعذر فتح الصورة " + file.name);
 
- $("imageCount").textContent =
-  "عدد الصور: " + count +
-  (count % 2 ? " | العدد فردي، ويجب صورتان لكل حكم." : " | عدد الأحكام: " + count/2);
+ let blob = new Blob([bytes],{type:file.type || "image/jpeg"});
+ try {
+  const image = await createImageBitmap(blob,{imageOrientation:"from-image"});
+  const scale = Math.min(1,2200 / Math.max(image.width,image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.width*scale);
+  canvas.height = Math.round(image.height*scale);
+  canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+  image.close();
+  blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.9)) || blob;
+ } catch {}
+
+ return new File([blob],file.name,{type:blob.type});
+}
+
+let pickedImages = Promise.resolve({files:[],bad:[]});
+
+$("images").onchange = () => {
+ const chosen = Array.from($("images").files);
+ pickedImages = (async () => {
+  const files = [], bad = [];
+  for (let i=0;i<chosen.length;i++) {
+   $("imageCount").textContent = "جارٍ تحميل الصور " + (i+1) + " من " + chosen.length + "...";
+   try { files.push(await freezeImage(chosen[i])); }
+   catch { bad.push(chosen[i].name); }
+  }
+  $("imageCount").textContent = bad.length
+   ? "⚠ لم تُفتح: " + bad.join("، ") + ". نزّلها على الهاتف ثم أعد اختيار الصور."
+   : "عدد الصور: " + files.length +
+     (files.length % 2 ? " | العدد فردي، ويجب صورتان لكل حكم." : " | عدد الأحكام: " + files.length/2);
+  return {files,bad};
+ })();
 };
 
 /* تصغير الصورة قبل الإرسال لتسريع القراءة */
@@ -1747,7 +1787,13 @@ function emptyData() {
 $("extract").onclick = async () => {
  if (busy || reading) return;
 
- const files = Array.from($("images").files)
+ const picked = await pickedImages;
+ if (picked.bad.length) {
+  log("صور لم تُفتح: " + picked.bad.join("، ") + ". أعد اختيار الصور.");
+  return;
+ }
+ if (busy || reading) return;
+ const files = picked.files.slice()
   .sort((a,b) => a.name.localeCompare(b.name,"ar",{numeric:true}));
 
  if (!files.length) {
@@ -2161,7 +2207,33 @@ function renderCard(index) {
     if (at >= 0) renderCard(at);
    };
 
-   card.append(again,state);
+   const repick = document.createElement("input");
+   repick.type = "file";
+   repick.accept = "image/*";
+   repick.multiple = true;
+   const repickLabel = document.createElement("label");
+   repickLabel.textContent = "أو اختر صورتي هذا الحكم من جديد";
+   repickLabel.append(repick);
+   repick.onchange = async () => {
+    if (repick.files.length !== 2) {
+     state.hidden = false;
+     state.textContent = "اختر صورتين معًا.";
+     return;
+    }
+    try {
+     const pages = [];
+     for (const file of repick.files) pages.push(await freezeImage(file));
+     judgment.pages = pages;
+     judgment.files = pages.map(file => file.name);
+     judgment.urls = pages.map(file => URL.createObjectURL(file));
+     again.onclick();
+    } catch(error) {
+     state.hidden = false;
+     state.textContent = errorText(error);
+    }
+   };
+
+   card.append(again,state,repickLabel);
   }
 
   card.append(employer,missingText);
@@ -2374,19 +2446,19 @@ $("generate").onclick = async () => {
      );
 
      docs.push({name,blob});
-     card.appendChild(pdfShareButton([{name,blob}],"📤 إرسال PDF: واتساب / تليجرام / بريد"));
+     card.appendChild(sendPanel({name,blob}));
      const how = document.createElement("p");
      how.textContent = "لإرسال Word من واتساب: اضغط «تنزيل مستند Word»، ثم 📎 ← مستند ← اختر الملف.";
      card.appendChild(how);
      const mail = document.createElement("button");
      mail.type = "button";
-     mail.textContent = "📎 إرسال هذا الملف بالبريد";
+     mail.textContent = "📧 إرسال Word بالبريد";
      mail.onclick = () => sendMail([{name,blob}],mail);
      card.appendChild(mail);
 
      const edit = document.createElement("button");
      edit.type = "button";
-     edit.textContent = "📝 تعديل في المحرر";
+     edit.textContent = "📝 تعديل Word في المحرر";
      edit.onclick = () => openInEditor(blob,name);
      card.appendChild(edit);
 
@@ -2415,7 +2487,6 @@ $("generate").onclick = async () => {
        "فتح المستند على Google Drive",
        driveUrl
       );
-      card.appendChild(shareRow(name,driveUrl));
 
 
       log(
@@ -2655,27 +2726,95 @@ async function uploadToGemini(file,key,type) {
 }
 
 const EXT_TYPES = {pdf:"application/pdf",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",ogg:"audio/ogg",
- opus:"audio/ogg",aac:"audio/aac",flac:"audio/flac",amr:"audio/amr",mp4:"video/mp4",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp"};
+ opus:"audio/ogg",aac:"audio/aac",flac:"audio/flac",amr:"audio/amr",aif:"audio/aiff",aiff:"audio/aiff",
+ mp4:"video/mp4",m4v:"video/mp4",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp",avi:"video/x-msvideo",
+ mpg:"video/mpeg",mpeg:"video/mpeg",wmv:"video/wmv",flv:"video/x-flv",mkv:"video/x-matroska",heic:"image/heic",heif:"image/heif"};
 
-async function filePart(file,key) {
- const ext = file.name.split(".").pop().toLowerCase();
+/* النص من ملفات Word وExcel وPowerPoint وOpenDocument والكتب الإلكترونية */
+function zipText(buffer,name) {
+ const zip = new PizZip(buffer);
+ const names = Object.keys(zip.files);
+ const parse = path => new DOMParser().parseFromString(zip.file(path).asText(),"application/xml");
+ const all = (node,tag) => Array.from(node.getElementsByTagNameNS("*",tag));
+ const numbered = pattern => names.filter(path => pattern.test(path))
+  .sort((a,b) => a.localeCompare(b,"en",{numeric:true}));
+ const paragraphs = path => all(parse(path),"p").map(p => all(p,"t").map(t => t.textContent).join(""));
+ let out = [];
 
- if (ext === "docx") {
-  const zip = openDocx(await file.arrayBuffer());
-  const xml = new DOMParser().parseFromString(zip.file("word/document.xml").asText(),"application/xml");
-  return {text:Array.from(xml.getElementsByTagNameNS(W_NS,"p"),p => p.textContent).join("\n")};
+ if (names.includes("word/document.xml")) {
+  out = paragraphs("word/document.xml");
+ } else if (names.includes("xl/workbook.xml")) {
+  const shared = names.includes("xl/sharedStrings.xml")
+   ? all(parse("xl/sharedStrings.xml"),"si").map(si => all(si,"t").map(t => t.textContent).join("")) : [];
+  for (const path of numbered(/^xl\/worksheets\/[^/]+\.xml$/)) {
+   for (const row of all(parse(path),"row")) {
+    out.push(all(row,"c").map(cell => {
+     const value = all(cell,"v")[0]?.textContent ?? all(cell,"t")[0]?.textContent ?? "";
+     return cell.getAttribute("t") === "s" ? shared[Number(value)] : value;
+    }).join(" | "));
+   }
+  }
+ } else if (numbered(/^ppt\/slides\/slide\d+\.xml$/).length) {
+  for (const path of numbered(/^ppt\/slides\/slide\d+\.xml$/)) out.push(...paragraphs(path),"");
+ } else if (names.includes("content.xml")) {
+  const xml = parse("content.xml");
+  out = Array.from(xml.getElementsByTagName("*")).filter(e => /^(p|h)$/.test(e.localName)).map(e => e.textContent);
+ } else {
+  for (const path of numbered(/\.x?html?$/i)) {
+   out.push(new DOMParser().parseFromString(zip.file(path).asText(),"text/html").body.textContent);
+  }
  }
 
- if (["txt","csv","html","htm","md"].includes(ext)) return {text:await file.text()};
- if (ext === "doc") throw new Error("ملفات .doc القديمة: احفظها بصيغة .docx أو PDF.");
- if (file.type.startsWith("image/")) return toImagePart(file);
+ const text = out.join("\n").trim();
+ if (!text) throw new Error("لا يوجد نص يمكن قراءته في: " + name);
+ return text;
+}
 
- const type = (file.type || EXT_TYPES[ext] || "").split(";")[0];
- if (!type) throw new Error("نوع ملف غير مدعوم: " + file.name);
-
+async function mediaPart(file,key,type) {
  return file.size > 14e6
   ? uploadToGemini(file,key,type)
   : {inline_data:{mime_type:type,data:await base64(file)}};
+}
+
+/* يُعرف نوع الملف من محتواه أولًا، فلا يضر اختلاف الامتداد */
+async function filePart(file,key) {
+ const ext = file.name.split(".").pop().toLowerCase().trim();
+ const head = Array.from(new Uint8Array(await file.slice(0,8).arrayBuffer()),
+  byte => byte.toString(16).padStart(2,"0")).join("");
+
+ if (head.startsWith("504b0304")) return {text:zipText(await file.arrayBuffer(),file.name)};
+
+ /* صيغ Office القديمة وRTF تُحوَّل عبر Drive */
+ if (head.startsWith("d0cf11e0") || head.startsWith("7b5c727466")) {
+  if (!connected()) throw new Error("اتصل بـ Google Drive من القسم 1 لقراءة: " + file.name);
+  const [source,google] = /^xl/.test(ext)
+   ? ["application/vnd.ms-excel","application/vnd.google-apps.spreadsheet"]
+   : /^(pp|po)/.test(ext)
+   ? ["application/vnd.ms-powerpoint","application/vnd.google-apps.presentation"]
+   : [head.startsWith("7b") ? "application/rtf" : "application/msword",GDOC_MIME];
+  return mediaPart(await toPdf({name:file.name,blob:file},source,google),key,"application/pdf");
+ }
+
+ if (head.startsWith("25504446")) return mediaPart(file,key,"application/pdf");
+
+ const declared = (file.type || "").split(";")[0];
+ if (declared.startsWith("image/") || ["jpg","jpeg","png","webp","gif","bmp","heic","heif"].includes(ext)) {
+  return toImagePart(file);
+ }
+
+ const media = /^(audio|video)\//.test(declared) ? declared : EXT_TYPES[ext];
+ if (media && /^(audio|video)\//.test(media)) return mediaPart(file,key,media);
+
+ /* ما بقي يُقرأ نصًا: UTF-8 أو UTF-16 أو ترميز ويندوز العربي */
+ const bytes = new Uint8Array(await file.arrayBuffer());
+ let text = "";
+ if (head.startsWith("fffe")) text = new TextDecoder("utf-16le").decode(bytes);
+ else if (!bytes.includes(0)) {
+  try { text = new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
+  catch { text = new TextDecoder("windows-1256").decode(bytes); }
+ }
+ if (!text.trim()) throw new Error("صيغة لا يستطيع Gemini قراءتها: " + file.name + ". حوّلها إلى PDF.");
+ return {text};
 }
 
 /* عرض النتيجة منسقة */
@@ -3532,12 +3671,12 @@ $("voiceAgent").onclick = () => {
 
 /* مشاركة الملف نفسه: المتصفح لا يسمح بمشاركة docx، فيُحوَّل إلى PDF عبر Drive */
 
-async function toPdf(item) {
+async function toPdf(item,sourceMime=DOCX_MIME,googleMime=GDOC_MIME) {
  const boundary = "guardpdf" + Date.now();
  const body = new Blob([
   "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
-  JSON.stringify({name:"مؤقت - " + item.name,mimeType:GDOC_MIME}) +
-  "\r\n--" + boundary + "\r\nContent-Type: " + DOCX_MIME + "\r\n\r\n",
+  JSON.stringify({name:"مؤقت - " + item.name,mimeType:googleMime}) +
+  "\r\n--" + boundary + "\r\nContent-Type: " + sourceMime + "\r\n\r\n",
   item.blob,
   "\r\n--" + boundary + "--"
  ]);
@@ -3546,10 +3685,65 @@ async function toPdf(item) {
 
  try {
   const response = await driveFetch(FILES_URL + "/" + temp.id + "/export?mimeType=application%2Fpdf");
-  return new File([await response.blob()],item.name.replace(/\.docx$/i,"") + ".pdf",{type:"application/pdf"});
+  return new File([await response.blob()],item.name.replace(/\.\w+$/,"") + ".pdf",{type:"application/pdf"});
  } finally {
   await driveFetch(FILES_URL + "/" + temp.id,{method:"DELETE"}).catch(() => log("بقي ملف مؤقت في Drive: " + item.name));
  }
+}
+
+/* يُجهَّز PDF تلقائيًا ليرسل كل زر من أول ضغطة */
+let pdfQueue = Promise.resolve();
+
+function sendPanel(item) {
+ const panel = document.createElement("div");
+ panel.className = "row";
+ const status = document.createElement("p");
+ let ready = null, working = false;
+
+ const save = () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(ready);
+  link.download = ready.name;
+  link.click();
+ };
+
+ const prepare = () => {
+  if (ready || working) return;
+  working = true;
+  status.textContent = "جارٍ تجهيز PDF...";
+  pdfQueue = pdfQueue.then(async () => {
+   try {
+    ready = await toPdf(item);
+    status.textContent = "✓ PDF جاهز للإرسال.";
+   } catch(error) {
+    status.textContent = "تعذر تجهيز PDF: " + errorText(error) + " — اضغط الزر لإعادة المحاولة.";
+   }
+   working = false;
+  });
+ };
+
+ for (const label of ["🟢 واتساب PDF","✈️ تليجرام PDF","📧 بريد PDF","⬇ تنزيل PDF"]) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.onclick = async () => {
+   if (!ready) {
+    prepare();
+    status.textContent = "جارٍ تجهيز PDF، اضغط الزر ثانية بعد ظهور «جاهز».";
+    return;
+   }
+   if (label.startsWith("⬇") || !navigator.canShare?.({files:[ready]})) return save();
+   status.textContent = "اختر " + label.split(" ")[1] + " من القائمة.";
+   try { await navigator.share({files:[ready]}); }
+   catch(error) { if (error.name !== "AbortError") status.textContent = "تعذرت المشاركة: " + errorText(error); }
+  };
+  panel.append(button);
+ }
+
+ const box = document.createElement("div");
+ box.append(panel,status);
+ prepare();
+ return box;
 }
 
 function pdfShareButton(items,label) {
@@ -4093,39 +4287,69 @@ $("radioButton").onclick = () => {
  else playRadio().catch(() => {});
 };
 
-/* أذان بالصوت والصورة: فيديو يوتيوب، أو ملف من جهازك */
-const MUEZZINS = {
- Fajr:["الشيخ عبد الباسط عبد الصمد","Ftl7qSjFy7w"],
- Dhuhr:["الشيخ محمد صديق المنشاوي","4GeiTAQK_VU"],
- Asr:["الشيخ مصطفى إسماعيل","ar6gWhULMCY"],
- Maghrib:["الشيخ محمد رفعت","MGDOBRVdy-Q"],
- Isha:["الشيخ أحمد نعينع","BpxHPyB1C98"]
-};
-
-/* كل أصوات ومساجد الأذان المتاحة */
-const VOICES = [
- ...Object.values(MUEZZINS),
- ["الشيخ محمود خليل الحصري","z85oJd_ewr4"],
- ["الحصري - الإذاعة المصرية","WidVGXkaxjo"],
- ["الشيخ محمود علي البنا","cYzEeMpGXoI"],
- ["الجامع الأزهر","8pwhh8kdbO8"],
- ["المسجد الحرام - علي ملا","G6vH0MoMnfA"],
- ["المسجد الحرام - أذان الفجر","-M2RsZN3X0o"],
- ["المسجد النبوي","QYgo0OoLOb8"],
- ["المسجد النبوي - أحمد عفيفي (الفجر)","R7mY3cbcbYg"],
- ["المسجد الأقصى","7nVBqth-TJQ"],
- ["جامع السلطان أحمد - إسطنبول","53HDvvyP_HY"]
+/* تسجيلات أذان كاملة بلا إعلانات، تُحفظ على الهاتف بعد أول تنزيل */
+const ATHAN_HOSTS = [
+ "https://cdn.jsdelivr.net/gh/abodehq/Athan-MP3@cf1a9dd4f1e5e10009439099c5af74479ad332c0/Sounds/",
+ "https://raw.githubusercontent.com/abodehq/Athan-MP3/cf1a9dd4f1e5e10009439099c5af74479ad332c0/Sounds/"
 ];
+const FAJR_VOICE = "Athan Al-fajer - Malek chebae.mp3";
+const VOICES = [
+ ["أذان الفجر - مالك شيباء",FAJR_VOICE],
+ ["الشيخ محمد صديق المنشاوي","Athan Mohammad Almenshawy.mp3"],
+ ["الشيخ عبد الباسط عبد الصمد","Athan Abed Albase6.mp3"],
+ ["الشيخ محمد رفعت","Athan Mohammad Ref3at.mp3"],
+ ["الشيخ أحمد نعينع","Athan Ahmad Nuyne3.mp3"],
+ ["أذان مكة المكرمة","Athan Makkah.mp3"],
+ ["الشيخ مشاري العفاسي","Athan Mishary Alafasi.mp3"],
+ ["الشيخ منصور الزهراني","Athan Mansoor Az-Zahrani.mp3"]
+];
+const MUEZZINS = {Fajr:VOICES[0],Dhuhr:VOICES[1],Asr:VOICES[2],Maghrib:VOICES[3],Isha:VOICES[4]};
 
 function voiceFor(prayer) {
- if (recall("adhanRotate")) {
-  /* صوت مختلف لكل صلاة ولكل يوم، ويبقى أذان الفجر بصيغته في غيره من الأوقات */
-  const fajrOnly = id => id === "-M2RsZN3X0o" || id === "R7mY3cbcbYg";
-  const pool = VOICES.filter(voice => prayer === "Fajr" || !fajrOnly(voice[1]));
+ if (recall("adhanRotate") && prayer !== "Fajr") {
+  const pool = VOICES.slice(1);
   const index = Math.floor(Date.now()/86400000)*5 + Object.keys(PRAYERS).indexOf(prayer);
   return pool[index % pool.length];
  }
  return VOICES.find(voice => voice[1] === recall("adhanVoice" + prayer)) || MUEZZINS[prayer];
+}
+
+async function athanBlob(file) {
+ const key = "athan-" + file;
+ const saved = await mediaStore("readonly",store => store.get(key)).catch(() => null);
+ if (saved) return saved;
+ for (const host of ATHAN_HOSTS) {
+  try {
+   const response = await fetch(host + encodeURIComponent(file));
+   if (!response.ok) continue;
+   const blob = new Blob([await response.arrayBuffer()],{type:"audio/mpeg"});
+   await mediaStore("readwrite",store => store.put(blob,key)).catch(() => {});
+   return blob;
+  } catch {}
+ }
+ return null;
+}
+
+async function cacheAdhan() {
+ let saved = 0;
+ for (const prayer of Object.keys(MUEZZINS)) if (await athanBlob(voiceFor(prayer)[1])) saved++;
+ $("adhanStatus").textContent = saved === 5
+  ? "مفعّل: أصوات الأذان الخمسة محفوظة على الهاتف. أبقِ الصفحة مفتوحة."
+  : "تعذر حفظ بعض أصوات الأذان (" + saved + " من 5). تأكد من الإنترنت.";
+}
+
+const MOSQUE = '<svg viewBox="0 0 320 150" aria-hidden="true">' +
+ '<g fill="#d4af37"><path d="M95 95C95 55 140 50 160 25c20 25 65 30 65 70z"/><rect x="80" y="95" width="160" height="45"/>' +
+ '<path d="M45 140V45l10-22 10 22v95zM255 140V45l10-22 10 22v95z"/></g>' +
+ '<path fill="#0d0b07" d="M145 140v-22q15-22 30 0v22z"/><text x="160" y="22" text-anchor="middle" fill="#f3d774" font-size="22">☪</text></svg>';
+
+function adhanScreen(prayer,sheikh) {
+ const screen = document.createElement("div");
+ screen.className = "adhanScreen";
+ screen.innerHTML = MOSQUE + "<h2></h2><p></p>";
+ screen.querySelector("h2").textContent = "حان الآن موعد أذان " + PRAYERS[prayer];
+ screen.querySelector("p").textContent = sheikh;
+ return screen;
 }
 
 const youtubeId = text =>
@@ -4138,34 +4362,36 @@ function stopAdhan() {
 async function playAdhan(prayer) {
  stopRadio();
  stopAdhan();
-
- const blob = await mediaStore("readonly",store => store.get("adhan-" + prayer)).catch(() => null);
- const title = document.createElement("h3");
- const voice = voiceFor(prayer);
- const custom = youtubeId(recall("adhanLink" + prayer));
- title.textContent = "أذان " + PRAYERS[prayer] + (blob || custom ? "" : " — " + voice[0]);
  stopDeen();
+ $("quranPlayer").pause();
+
+ const own = await mediaStore("readonly",store => store.get("adhan-" + prayer)).catch(() => null);
+ const link = recall("adhanLink" + prayer);
+ const voice = voiceFor(prayer);
+ const screen = adhanScreen(prayer,own || link ? "" : voice[0]);
+ $("adhanStage").replaceChildren(screen);
+ screen.scrollIntoView({behavior:"smooth",block:"center"});
 
  let view;
-
- if (blob) {
-  view = document.createElement("video");
-  view.src = URL.createObjectURL(blob);
-  view.controls = view.autoplay = view.playsInline = true;
-  view.onended = stopAdhan;
+ if (own) {
+  view = document.createElement(own.type.startsWith("video/") ? "video" : "audio");
+  view.src = URL.createObjectURL(own);
+ } else if (link) {
+  view = linkView(link);
  } else {
-  const id = custom || voice[1];
-  view = document.createElement("iframe");
-  view.allow = "autoplay; encrypted-media; fullscreen";
-  view.referrerPolicy = "strict-origin-when-cross-origin";
-  view.src = "https://www.youtube.com/embed/" + id + "?autoplay=1&playsinline=1";
+  view = document.createElement("audio");
+  const blob = await athanBlob(voice[1]);
+  view.src = blob ? URL.createObjectURL(blob) : ATHAN_HOSTS[0] + encodeURIComponent(voice[1]);
  }
-
- $("adhanStage").append(title,view);
- $("adhanStage").scrollIntoView({behavior:"smooth"});
+ if (!screen.isConnected) return;
+ screen.append(view);
+ if (view.play) {
+  view.controls = view.autoplay = view.playsInline = true;
+  view.play().catch(() => screen.querySelector("p").textContent = "اضغط ▶ لسماع الأذان.");
+ }
 }
 
-for (const [prayer,[sheikh]] of Object.entries(MUEZZINS)) {
+for (const [prayer] of Object.entries(MUEZZINS)) {
  const label = document.createElement("label");
  label.textContent = "أذان " + PRAYERS[prayer];
 
@@ -4173,9 +4399,11 @@ for (const [prayer,[sheikh]] of Object.entries(MUEZZINS)) {
  row.className = "row";
 
  const choose = document.createElement("select");
- for (const [name,id] of VOICES) choose.add(new Option(name,id));
+ for (const [name,id] of VOICES) {
+  if (prayer === "Fajr" || id !== FAJR_VOICE) choose.add(new Option(name,id));
+ }
  choose.value = voiceFor(prayer)[1];
- choose.onchange = () => remember("adhanVoice" + prayer,choose.value);
+ choose.onchange = () => { remember("adhanVoice" + prayer,choose.value); athanBlob(choose.value); };
 
  const test = document.createElement("button");
  test.type = "button";
@@ -4183,7 +4411,7 @@ for (const [prayer,[sheikh]] of Object.entries(MUEZZINS)) {
  test.onclick = () => playAdhan(prayer);
 
  const link = document.createElement("input");
- link.placeholder = "رابط يوتيوب بديل (اختياري)";
+ link.placeholder = "رابط بديل (يوتيوب قد يعرض إعلانًا)";
  link.value = recall("adhanLink" + prayer);
  link.onchange = () => remember("adhanLink" + prayer,link.value.trim());
 
@@ -4196,7 +4424,17 @@ for (const [prayer,[sheikh]] of Object.entries(MUEZZINS)) {
   $("adhanStatus").textContent = "حُفظ ملف أذان " + PRAYERS[prayer];
  };
 
- row.append(choose,test,link,file);
+ const reset = document.createElement("button");
+ reset.type = "button";
+ reset.textContent = "↩ الصوت الأصلي";
+ reset.onclick = async () => {
+  await mediaStore("readwrite",store => store.delete("adhan-" + prayer));
+  remember("adhanLink" + prayer,"");
+  link.value = file.value = "";
+  $("adhanStatus").textContent = "عاد أذان " + PRAYERS[prayer] + " إلى الصوت المختار.";
+ };
+
+ row.append(choose,test,link,file,reset);
  $("adhanList").append(label,row);
 }
 
@@ -4306,6 +4544,7 @@ $("adhanButton").onclick = () => {
  $("adhanStatus").textContent = adhanOn
   ? "مفعّل: يظهر الأذان صوتًا وصورة في موعده ما دامت الصفحة مفتوحة."
   : "الأذان غير مفعّل.";
+ if (adhanOn) cacheAdhan();
 };
 
 async function tick() {
